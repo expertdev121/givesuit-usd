@@ -306,9 +306,9 @@ export default function PaymentPlansTable({
                   <TableHead className="font-semibold text-gray-900">
                     Pledge Amount
                   </TableHead>
-                  <TableHead className="font-semibold text-gray-900">
+                  {/* <TableHead className="font-semibold text-gray-900">
                     Paid USD
-                  </TableHead>
+                  </TableHead> */}
                   <TableHead className="font-semibold text-gray-900">
                     Paid
                   </TableHead>
@@ -453,7 +453,7 @@ export default function PaymentPlansTable({
                             </div>
                           </TableCell>
                           {/* Paid USD */}
-                          <TableCell>
+                          {/* <TableCell>
                             <div className="flex justify-evenly">
                               <span>
                                 {formatCurrency(paidUSD || "0", "USD").symbol}
@@ -462,7 +462,7 @@ export default function PaymentPlansTable({
                                 {formatCurrency(paidUSD || "0", "USD").amount}
                               </span>
                             </div>
-                          </TableCell>
+                          </TableCell> */}
                           {/* Paid (in pledge currency) */}
                           <TableCell>
                             <div className="flex justify-evenly">

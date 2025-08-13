@@ -50,7 +50,6 @@ import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { useExchangeRates } from "@/lib/query/useExchangeRates";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { useUpdatePaymentMutation } from "@/lib/query/payments/usePaymentQuery";
@@ -84,8 +83,6 @@ interface Allocation {
   allocatedAmount: string;
   notes: string | null;
   installmentScheduleId?: number | null;
-  currency?: string;
-  allocatedAmountUsd?: string | null;
   pledgeDescription?: string | null;
   receiptNumber?: string | null;
   receiptType?: string | null;
@@ -97,10 +94,6 @@ interface Payment {
   pledgeId: number | null;
   contactId?: number;
   amount: string;
-  currency: string;
-  amountUsd: string | null;
-  amountInPledgeCurrency: string | null;
-  exchangeRate: string | null;
   paymentDate: string;
   receivedDate: string | null;
   paymentMethod: string;
@@ -140,10 +133,6 @@ const useSolicitors = (params: { search?: string; status?: "active" | "inactive"
     },
   });
 };
-
-const supportedCurrencies = [
-  "USD", "ILS", "EUR", "JPY", "GBP", "AUD", "CAD", "ZAR",
-] as const;
 
 const paymentMethods = [
   { value: "ach", label: "ACH" },
@@ -242,10 +231,6 @@ const editPaymentSchema = z
   .object({
     paymentId: z.number().positive(),
     amount: z.number().positive("Amount must be positive").optional(),
-    currency: z.enum([...supportedCurrencies] as [string, ...string[]]).optional(),
-    amountUsd: z.number().positive("Amount in USD must be positive").optional(),
-    amountInPledgeCurrency: z.number().positive("Amount in pledge currency must be positive").optional(),
-    exchangeRate: z.number().positive("Exchange rate must be positive").optional(),
 
     paymentDate: z.string().min(1, "Payment date is required").optional(),
     receivedDate: z.string().optional().nullable(),
@@ -277,7 +262,6 @@ const editPaymentSchema = z
           pledgeId: z.number().positive(),
           allocatedAmount: z.number().positive("Amount must be positive"),
           notes: z.string().nullable(),
-          currency: z.string().optional(),
           receiptNumber: z.string().optional().nullable(),
           receiptType: z.enum(receiptTypes.map((t) => t.value) as [string, ...string[]]).optional().nullable(),
           receiptIssued: z.boolean().optional(),
@@ -320,12 +304,6 @@ export default function EditPaymentDialog({
   open: controlledOpen,
   onOpenChange: controlledOnOpenChange,
 }: EditPaymentDialogProps) {
-  const {
-    data: exchangeRatesData,
-    isLoading: isLoadingRates,
-    error: ratesError,
-  } = useExchangeRates();
-
   const { data: solicitorsData } = useSolicitors({ status: "active" });
 
   const contactId = useContactId() || propContactId || payment.contactId;
@@ -365,10 +343,6 @@ export default function EditPaymentDialog({
     defaultValues: {
       paymentId: payment.id,
       amount: parseFloat(payment.amount),
-      currency: payment.currency,
-      amountUsd: payment.amountUsd ? parseFloat(payment.amountUsd) : undefined,
-      amountInPledgeCurrency: payment.amountInPledgeCurrency ? parseFloat(payment.amountInPledgeCurrency) : undefined,
-      exchangeRate: payment.exchangeRate ? parseFloat(payment.exchangeRate) : 1,
       paymentDate: payment.paymentDate,
       receivedDate: payment.receivedDate || null,
       paymentMethod: payment.paymentMethod,
@@ -396,7 +370,6 @@ export default function EditPaymentDialog({
           pledgeId: alloc.pledgeId,
           allocatedAmount: parseFloat(alloc.allocatedAmount),
           notes: alloc.notes,
-          currency: alloc.currency || payment.currency,
           receiptNumber: alloc.receiptNumber || null,
           receiptType: alloc.receiptType || null,
           receiptIssued: alloc.receiptIssued ?? false,
@@ -406,7 +379,6 @@ export default function EditPaymentDialog({
             pledgeId: payment.pledgeId,
             allocatedAmount: parseFloat(payment.amount),
             notes: null,
-            currency: payment.currency,
             receiptNumber: payment.receiptNumber || null,
             receiptType: payment.receiptType || null,
             receiptIssued: payment.receiptIssued ?? false,
@@ -420,13 +392,11 @@ export default function EditPaymentDialog({
     name: "allocations",
   });
 
-  const watchedCurrency = form.watch("currency");
   const watchedAmount = form.watch("amount");
   const watchedPaymentDate = form.watch("paymentDate");
   const watchedReceivedDate = form.watch("receivedDate");
   const watchedSolicitorId = form.watch("solicitorId");
   const watchedBonusPercentage = form.watch("bonusPercentage");
-  const watchedExchangeRate = form.watch("exchangeRate");
   const watchedIsSplitPayment = form.watch("isSplitPayment");
   const watchedAllocations = form.watch("allocations");
 
@@ -528,14 +498,6 @@ export default function EditPaymentDialog({
     return Math.abs(totalAllocatedAmount - paymentAmount) < 0.01;
   };
 
-  const areAllocationCurrenciesValid = () => {
-    if (!watchedIsSplitPayment) return true;
-    const paymentCurrency = watchedCurrency || payment.currency;
-    return watchedAllocations?.every(
-      (allocation) => (allocation.currency || payment.currency) === paymentCurrency
-    ) ?? true;
-  };
-
   // Handle manual redistribution
   const handleRedistribute = () => {
     if (watchedAmount) {
@@ -556,7 +518,6 @@ export default function EditPaymentDialog({
           pledgeId: payment.pledgeId,
           allocatedAmount: parseFloat(payment.amount),
           notes: null,
-          currency: payment.currency,
           receiptNumber: payment.receiptNumber || null,
           receiptType: payment.receiptType || null,
           receiptIssued: payment.receiptIssued ?? false,
@@ -568,7 +529,6 @@ export default function EditPaymentDialog({
           pledgeId: 0,
           allocatedAmount: 0,
           notes: null,
-          currency: payment.currency,
           receiptNumber: null,
           receiptType: null,
           receiptIssued: false,
@@ -598,7 +558,6 @@ export default function EditPaymentDialog({
       pledgeId: 0,
       allocatedAmount: 0,
       notes: null,
-      currency: watchedCurrency || payment.currency,
       receiptNumber: null,
       receiptType: null,
       receiptIssued: false,
@@ -609,53 +568,6 @@ export default function EditPaymentDialog({
   const removeAllocation = (index: number) => {
     remove(index);
   };
-
-  // Enhanced exchange rate and date validation effect - UPDATED to use received date and allow future payment dates
-  useEffect(() => {
-    // Use received date if available, otherwise fall back to payment date
-    const effectiveDate = watchedReceivedDate || watchedPaymentDate;
-    
-    if (!effectiveDate) return;
-    
-    const selectedDate = new Date(effectiveDate);
-    const today = new Date();
-    
-    // Reset time to compare dates only
-    selectedDate.setHours(0, 0, 0, 0);
-    today.setHours(0, 0, 0, 0);
-    
-    // REMOVED: Payment date future validation - payment dates can now be in the future
-    // Clear any existing payment date errors since future dates are now allowed
-    form.clearErrors("paymentDate");
-
-    // Auto-refresh exchange rate when currency and effective date are available
-    if (watchedCurrency && exchangeRatesData?.data?.rates) {
-      const rate = parseFloat(exchangeRatesData.data.rates[watchedCurrency]) || 1;
-      form.setValue("exchangeRate", rate);
-      
-      // Show appropriate toast based on which date is being used
-      if (watchedReceivedDate) {
-        if (selectedDate > today) {
-          toast.info(`Using today's exchange rate (received date is in future)`);
-        } else {
-          toast.success(`Exchange rate updated based on received date`);
-        }
-      } else if (watchedPaymentDate) {
-        if (selectedDate > today) {
-          toast.info(`Using today's exchange rate (payment date is in future)`);
-        } else {
-          toast.info(`Exchange rate updated based on payment date (no received date set)`);
-        }
-      }
-    }
-  }, [watchedCurrency, watchedPaymentDate, watchedReceivedDate, exchangeRatesData, form]);
-
-  useEffect(() => {
-    if (watchedAmount && watchedExchangeRate) {
-      const usdAmount = watchedAmount * watchedExchangeRate;
-      form.setValue("amountUsd", Math.round(usdAmount * 100) / 100);
-    }
-  }, [watchedAmount, watchedExchangeRate, form]);
 
   useEffect(() => {
     if (watchedBonusPercentage != null && watchedAmount != null) {
@@ -670,36 +582,11 @@ export default function EditPaymentDialog({
     setShowSolicitorSection(!!watchedSolicitorId);
   }, [watchedSolicitorId]);
 
-  // Update allocation currencies when payment currency changes
-  useEffect(() => {
-    if (
-      watchedIsSplitPayment &&
-      watchedCurrency &&
-      watchedAllocations &&
-      watchedAllocations.length > 0
-    ) {
-      const needsUpdate = watchedAllocations.some(a => a.currency !== watchedCurrency);
-      if (needsUpdate) {
-        const updatedAllocations = watchedAllocations.map(allocation => ({
-          ...allocation,
-          currency: watchedCurrency,
-        }));
-        replace(updatedAllocations);
-      }
-    }
-  }, [watchedCurrency, watchedIsSplitPayment, watchedAllocations, replace]);
-
   // Reset form and allocations on close
   const resetForm = useCallback(() => {
     form.reset({
       paymentId: payment.id,
       amount: parseFloat(payment.amount),
-      currency: payment.currency,
-      amountUsd: payment.amountUsd ? parseFloat(payment.amountUsd) : undefined,
-      amountInPledgeCurrency: payment.amountInPledgeCurrency
-        ? parseFloat(payment.amountInPledgeCurrency)
-        : undefined,
-      exchangeRate: payment.exchangeRate ? parseFloat(payment.exchangeRate) : 1,
       paymentDate: payment.paymentDate,
       receivedDate: payment.receivedDate || null,
       paymentMethod: payment.paymentMethod,
@@ -734,7 +621,6 @@ export default function EditPaymentDialog({
         pledgeId: alloc.pledgeId,
         allocatedAmount: parseFloat(alloc.allocatedAmount),
         notes: alloc.notes,
-        currency: alloc.currency || payment.currency,
         receiptNumber: alloc.receiptNumber || null,
         receiptType: alloc.receiptType || null,
         receiptIssued: alloc.receiptIssued ?? false,
@@ -744,7 +630,6 @@ export default function EditPaymentDialog({
           pledgeId: payment.pledgeId,
           allocatedAmount: parseFloat(payment.amount),
           notes: null,
-          currency: payment.currency,
           receiptNumber: payment.receiptNumber || null,
           receiptType: payment.receiptType || null,
           receiptIssued: payment.receiptIssued ?? false,
@@ -760,10 +645,6 @@ export default function EditPaymentDialog({
       if (watchedIsSplitPayment) {
         if (!areAllocationsValid()) {
           toast.error("Total allocated amount must equal payment amount");
-          return;
-        }
-        if (!areAllocationCurrenciesValid()) {
-          toast.error("All allocation currencies must match the payment currency");
           return;
         }
       }
@@ -787,7 +668,6 @@ export default function EditPaymentDialog({
           ? watchedAllocations.map((alloc) => ({
             ...alloc,
             allocatedAmount: alloc.allocatedAmount || 0,
-            currency: watchedCurrency || payment.currency,
             receiptNumber: alloc.receiptNumber || null,
             receiptType: alloc.receiptType || null,
             receiptIssued: alloc.receiptIssued || false,
@@ -837,19 +717,18 @@ export default function EditPaymentDialog({
 
   const pledgeOptions =
     pledgesData?.pledges?.map((pledge: Pledge) => ({
-      label: `#${pledge.id} - ${pledge.description || "No description"} (${pledge.currency} ${parseFloat(pledge.balance).toLocaleString()})`,
+      label: `#${pledge.id} - ${pledge.description || "No description"} ($${parseFloat(pledge.balance).toLocaleString()})`,
       value: pledge.id,
       balance: parseFloat(pledge.balance),
-      currency: pledge.currency,
       description: pledge.description || "No description",
       originalAmount: parseFloat(pledge.originalAmount),
     })) || [];
 
   const effectivePledgeDescription = pledgeData?.pledge?.description || payment.pledgeDescription || "N/A";
 
-  const formatCurrency = (amount: string | number, currency = "USD") => {
+  const formatCurrency = (amount: string | number) => {
     const numAmount = typeof amount === "string" ? parseFloat(amount) : amount;
-    return `${currency} ${numAmount.toLocaleString()}`;
+    return `$${numAmount.toLocaleString()}`;
   };
 
   return (
@@ -873,7 +752,7 @@ export default function EditPaymentDialog({
                 <>
                   Edit split payment affecting {watchedAllocations?.length || 0} pledges
                   <span className="block mt-1 text-sm text-muted-foreground">
-                    Total Amount: {payment.currency} {parseFloat(payment.amount).toLocaleString()}
+                    Total Amount: {formatCurrency(parseFloat(payment.amount))}
                   </span>
                   {watchedAllocations && watchedAllocations.length > 0 && (
                     <div className="mt-2 p-2 bg-purple-50 rounded-md">
@@ -884,7 +763,7 @@ export default function EditPaymentDialog({
                             <span>
                               Pledge #{alloc.pledgeId}
                             </span>
-                            <span>{formatCurrency(alloc.allocatedAmount || 0, alloc.currency || payment.currency)}</span>
+                            <span>{formatCurrency(alloc.allocatedAmount || 0)}</span>
                           </div>
                         ))}
                         {watchedAllocations.length > 3 && (
@@ -901,7 +780,7 @@ export default function EditPaymentDialog({
                   Edit payment for pledge{" "}
                   {payment.pledgeDescription ? `"${payment.pledgeDescription}"` : `#${payment.pledgeId}`}
                   <span className="block mt-1 text-sm text-muted-foreground">
-                    Current Amount: {payment.currency} {parseFloat(payment.amount).toLocaleString()}
+                    Current Amount: {formatCurrency(parseFloat(payment.amount))}
                   </span>
                 </>
               )}
@@ -930,8 +809,8 @@ export default function EditPaymentDialog({
                   <div className="space-y-2">
                     <p className="font-medium">Payment amount has changed</p>
                     <p className="text-sm">
-                      The current allocations total {formatCurrency(totalAllocatedAmount, watchedCurrency || payment.currency)}
-                      but the payment amount is {formatCurrency(watchedAmount || 0, watchedCurrency || payment.currency)}.
+                      The current allocations total {formatCurrency(totalAllocatedAmount)}
+                      but the payment amount is {formatCurrency(watchedAmount || 0)}.
                     </p>
                     <div className="flex items-center gap-4 mt-3">
                       {!autoAdjustAllocations && (
@@ -996,7 +875,7 @@ export default function EditPaymentDialog({
                     render={({ field }) => (
                       <FormItem>
                         <FormLabel>
-                          Total Amount
+                          Total Amount (USD)
                           {isPaymentPlanPayment && (
                             <span className="text-sm text-blue-600 ml-2">(May affect installments)</span>
                           )}
@@ -1019,83 +898,7 @@ export default function EditPaymentDialog({
                     )}
                   />
 
-                  {/* Currency */}
-                  <FormField
-                    control={form.control}
-                    name="currency"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Currency</FormLabel>
-                        <Select onValueChange={field.onChange} defaultValue={field.value}>
-                          <FormControl>
-                            <SelectTrigger>
-                              <SelectValue placeholder="Select a currency" />
-                            </SelectTrigger>
-                          </FormControl>
-                          <SelectContent>
-                            {supportedCurrencies.map((currency) => (
-                              <SelectItem key={currency} value={currency}>
-                                {currency}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-
-                  {/* Exchange Rate - UPDATED: Shows which date is being used and removed refresh button */}
-                  <FormField
-                    control={form.control}
-                    name="exchangeRate"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>
-                          Exchange Rate (to USD)
-                          {watchedReceivedDate ? (
-                            <span className="text-sm text-blue-600 ml-2">
-                              (Based on received date: {new Date(watchedReceivedDate).toLocaleDateString()})
-                            </span>
-                          ) : watchedPaymentDate ? (
-                            <span className="text-sm text-orange-600 ml-2">
-                              (Based on payment date - no received date set)
-                            </span>
-                          ) : null}
-                        </FormLabel>
-                        <FormControl>
-                          <Input
-                            {...field}
-                            type="number"
-                            step="0.0001"
-                            readOnly={isLoadingRates}
-                            className={isLoadingRates ? "opacity-70" : ""}
-                            onChange={(e) => field.onChange(parseFloat(e.target.value))}
-                          />
-                        </FormControl>
-                        {isLoadingRates && <p className="text-sm text-gray-500">Fetching latest rates...</p>}
-                        {ratesError && <p className="text-sm text-red-500">Error fetching rates.</p>}
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-
-                  {/* Amount in USD */}
-                  <FormField
-                    control={form.control}
-                    name="amountUsd"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Amount (USD)</FormLabel>
-                        <FormControl>
-                          <Input {...field} type="number" step="0.01" readOnly className="opacity-70" />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-
-                  {/* Payment Date - UPDATED: Removed max attribute to allow future dates */}
+                  {/* Payment Date */}
                   <FormField
                     control={form.control}
                     name="paymentDate"
@@ -1108,27 +911,18 @@ export default function EditPaymentDialog({
                           )}
                         </FormLabel>
                         <FormControl>
-                          <Input 
-                            {...field} 
-                            type="date" 
-                            // REMOVED: max attribute to allow future dates
-                          />
+                          <Input {...field} type="date" />
                         </FormControl>
                         {isPaymentPlanPayment && (
                           <p className="text-xs text-blue-600">
                             Changing date may affect future installment scheduling
                           </p>
                         )}
-                        {/* {watchedPaymentDate && new Date(watchedPaymentDate) > new Date() && (
-                          <p className="text-xs text-blue-600">
-                            Future payment date - exchange rate based on current rates
-                          </p>
-                        )} */}
                         <FormMessage />
-                      </FormItem> 
+                      </FormItem>
                     )}
                   />
- 
+
                   {/* Received Date */}
                   <FormField
                     control={form.control}
@@ -1159,7 +953,7 @@ export default function EditPaymentDialog({
                     </Badge>
                   </CardTitle>
                   <DialogDescription>
-                    Edit allocation amounts and receipt details for this split payment. All allocations must use the same currency as the payment.
+                    Edit allocation amounts and receipt details for this split payment.
                   </DialogDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
@@ -1170,7 +964,7 @@ export default function EditPaymentDialog({
                           <h4 className="font-medium">Allocation #{index + 1}</h4>
                           <div className="flex items-center gap-2">
                             <Badge variant="outline" className="bg-blue-50 text-blue-700">
-                              {formatCurrency(watchedAllocations?.[index]?.allocatedAmount || 0, watchedCurrency || payment.currency)}
+                              {formatCurrency(watchedAllocations?.[index]?.allocatedAmount || 0)}
                             </Badge>
                             {fields.length > 1 && (
                               <Button
@@ -1255,7 +1049,7 @@ export default function EditPaymentDialog({
                             name={`allocations.${index}.allocatedAmount`}
                             render={({ field }) => (
                               <FormItem>
-                                <FormLabel>Allocated Amount *</FormLabel>
+                                <FormLabel>Allocated Amount (USD) *</FormLabel>
                                 <FormControl>
                                   <Input
                                     type="number"
@@ -1270,12 +1064,6 @@ export default function EditPaymentDialog({
                               </FormItem>
                             )}
                           />
-
-                          {/* Currency Display */}
-                          <div>
-                            <label className="text-sm font-medium text-gray-700 mb-1 block">Currency</label>
-                            <Input value={watchedCurrency || payment.currency} readOnly className="opacity-70 bg-white" />
-                          </div>
 
                           {/* Allocation Notes */}
                           <div className="md:col-span-2">
@@ -1394,13 +1182,13 @@ export default function EditPaymentDialog({
                       <span
                         className={cn("text-lg", areAllocationsValid() ? "text-green-600" : "text-red-600")}
                       >
-                        {watchedCurrency || payment.currency} {totalAllocatedAmount.toLocaleString()}
+                        {formatCurrency(totalAllocatedAmount)}
                       </span>
                     </div>
                     <div className="flex justify-between items-center text-sm text-gray-600 mt-1">
                       <span>Payment Amount:</span>
                       <span>
-                        {watchedCurrency || payment.currency} {(watchedAmount || parseFloat(payment.amount)).toLocaleString()}
+                        {formatCurrency(watchedAmount || parseFloat(payment.amount))}
                       </span>
                     </div>
 
@@ -1414,19 +1202,10 @@ export default function EditPaymentDialog({
                       </div>
                     )}
 
-                    {!areAllocationCurrenciesValid() && (
-                      <div className="mt-2 p-2 bg-red-50 border border-red-200 rounded-md">
-                        <p className="text-sm text-red-600 font-medium">⚠️ Currency Mismatch</p>
-                        <p className="text-xs text-red-600 mt-1">
-                          All allocation currencies must match payment currency ({watchedCurrency || payment.currency}).
-                        </p>
-                      </div>
-                    )}
-
-                    {areAllocationsValid() && areAllocationCurrenciesValid() && (
+                    {areAllocationsValid() && (
                       <div className="mt-2 p-2 bg-green-50 border border-green-200 rounded-md">
                         <p className="text-sm text-green-600 font-medium">✓ Allocations Valid</p>
-                        <p className="text-xs text-green-600 mt-1">All allocations are properly balanced and currencies match</p>
+                        <p className="text-xs text-green-600 mt-1">All allocations are properly balanced</p>
                       </div>
                     )}
                   </div>
@@ -1437,7 +1216,7 @@ export default function EditPaymentDialog({
             {/* Payment Method & Status */}
             <Card>
               <CardHeader>
-                <CardTitle className="text-lg">Payment Method &amp; Status</CardTitle>
+                <CardTitle className="text-lg">Payment Method & Status</CardTitle>
               </CardHeader>
               <CardContent>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1808,7 +1587,7 @@ export default function EditPaymentDialog({
                       name="bonusAmount"
                       render={({ field }) => (
                         <FormItem>
-                          <FormLabel>Bonus Amount</FormLabel>
+                          <FormLabel>Bonus Amount (USD)</FormLabel>
                           <FormControl>
                             <Input {...field} type="number" step="0.01" readOnly className="opacity-70" value={field.value ?? ""} />
                           </FormControl>
@@ -1862,7 +1641,7 @@ export default function EditPaymentDialog({
               </Button>
               <Button
                 type="submit"
-                disabled={updatePaymentMutation.isPending || (watchedIsSplitPayment && (!areAllocationsValid() || !areAllocationCurrenciesValid()))}
+                disabled={updatePaymentMutation.isPending || (watchedIsSplitPayment && !areAllocationsValid())}
               >
                 {updatePaymentMutation.isPending ? "Saving..." : "Save Changes"}
               </Button>

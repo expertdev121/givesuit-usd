@@ -311,7 +311,7 @@ export default function SolicitorDashboard() {
                         <TableHead>Commission Rate</TableHead>
                         <TableHead>Total Raised</TableHead>
                         <TableHead>Bonus Earned</TableHead>
-                        <TableHead>Hire Date</TableHead>
+                        {/* <TableHead>Hire Date</TableHead> */}
                         {/* <TableHead>Actions</TableHead> */}
                       </TableRow>
                     </TableHeader>
@@ -352,13 +352,13 @@ export default function SolicitorDashboard() {
                               solicitor.bonusEarned || 0
                             ).toLocaleString()}
                           </TableCell>
-                          <TableCell>
+                          {/* <TableCell>
                             {solicitor.hireDate
                               ? new Date(
                                   solicitor.hireDate
                                 ).toLocaleDateString()
                               : "N/A"}
-                          </TableCell>
+                          </TableCell> */}
                           {/* <TableCell>
                             <div className="flex gap-2">
                               <Button variant="outline" size="sm">

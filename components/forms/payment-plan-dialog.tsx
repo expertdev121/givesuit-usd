@@ -15,7 +15,6 @@ import {
   Trash2,
   Edit,
   Calculator,
-  TrendingUp,
   CalendarIcon,
   RefreshCw,
 } from "lucide-react";
@@ -87,12 +86,6 @@ import {
 
 import useContactId from "@/hooks/use-contact-id";
 import { usePledgesQuery } from "@/lib/query/usePledgeData";
-import { useExchangeRates } from "@/lib/query/useExchangeRates";
-
-// Supported currencies
-const supportedCurrencies = [
-  "USD", "ILS", "EUR", "JPY", "GBP", "AUD", "CAD", "ZAR",
-] as const;
 
 // Frequency options
 const frequencies = [
@@ -187,6 +180,7 @@ const methodDetails = [
   { value: "zelle", label: "Zelle" },
 ] as const;
 
+// Updated schema with USD only
 export const paymentPlanSchema = z.object({
   pledgeId: z.number().positive(),
   planName: z.string().optional(),
@@ -201,7 +195,7 @@ export const paymentPlanSchema = z.object({
   totalPlannedAmount: z
     .number()
     .positive("Total planned amount must be positive"),
-  currency: z.enum(supportedCurrencies).default("USD"),
+  currency: z.literal("USD").default("USD"), // Changed to literal USD
   installmentAmount: z.number().positive("Installment amount must be positive"),
   numberOfInstallments: z
     .number()
@@ -279,66 +273,6 @@ const roundToPrecision = (num: number, precision: number = 2): number => {
   return Math.round(num * Math.pow(10, precision)) / Math.pow(10, precision);
 };
 
-// Currency conversion helper function
-const convertAmount = (
-  amount: number,
-  fromCurrency: string,
-  toCurrency: string,
-  exchangeRates: Record<string, string> | undefined
-): number => {
-  if (!exchangeRates || fromCurrency === toCurrency) return amount;
-  // Convert to USD first if not already USD
-  let usdAmount = amount;
-  if (fromCurrency !== "USD") {
-    const fromRate = Number.parseFloat(exchangeRates[fromCurrency] || "1");
-    usdAmount = amount * fromRate;
-  }
-  // Convert from USD to target currency
-  if (toCurrency !== "USD") {
-    const toRate = Number.parseFloat(exchangeRates[toCurrency] || "1");
-    return usdAmount / toRate;
-  }
-  return usdAmount;
-};
-
-// Exchange Rate Display Component
-const ExchangeRateDisplay = ({
-  currency,
-  exchangeRates,
-  isLoading,
-}: {
-  currency: string | undefined;
-  exchangeRates: Record<string, string> | undefined;
-  isLoading: boolean;
-}) => {
-  if (isLoading) {
-    return (
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-        <TrendingUp className="w-4 h-4 animate-pulse" />
-        Loading exchange rates...
-      </div>
-    );
-  }
-
-  if (!exchangeRates || !currency || currency === "USD") return null;
-
-  const rate = exchangeRates[currency];
-
-  if (!rate) return null;
-
-  const rateValue = Number.parseFloat(rate);
-  const usdRate = 1 / rateValue;
-
-  return (
-    <div className="flex items-center gap-2 text-sm text-muted-foreground">
-      <TrendingUp className="w-4 h-4" />
-      <span>
-        1 {currency} = {usdRate.toFixed(4)} USD
-      </span>
-    </div>
-  );
-};
-
 export type PaymentPlanFormData = z.infer<typeof paymentPlanSchema>;
 
 const calculateNextPaymentDate = (
@@ -385,8 +319,7 @@ const generatePreviewInstallments = (
   startDate: string,
   frequency: string,
   numberOfInstallments: number,
-  totalAmount: number,
-  currency: string
+  totalAmount: number
 ): PreviewInstallment[] => {
   const installments: PreviewInstallment[] = [];
   const start = new Date(startDate);
@@ -431,7 +364,7 @@ const generatePreviewInstallments = (
       installmentNumber: i + 1,
       date: installmentDate.toISOString().split("T")[0],
       amount: installmentAmount,
-      currency: currency,
+      currency: "USD", // Always USD
       formattedDate: installmentDate.toLocaleDateString(),
       isPaid: false,
       notes: null,
@@ -497,7 +430,7 @@ const PaymentPlanPreview = ({
         installmentNumber: index + 1,
         date: inst.date,
         amount: inst.amount,
-        currency: formData.currency,
+        currency: "USD", // Always USD
         formattedDate: new Date(inst.date).toLocaleDateString(),
         notes: inst.notes,
         isPaid: false,
@@ -507,8 +440,7 @@ const PaymentPlanPreview = ({
         formData.startDate,
         formData.frequency,
         formData.numberOfInstallments,
-        formData.totalPlannedAmount,
-        formData.currency
+        formData.totalPlannedAmount
       );
     }
   }, [formData]);
@@ -547,7 +479,7 @@ const PaymentPlanPreview = ({
             <div>
               <span className="text-blue-700">Total Amount:</span>
               <span className="font-medium ml-2">
-                {formData.currency} {formData.totalPlannedAmount.toLocaleString()}
+                USD ${formData.totalPlannedAmount.toLocaleString()}
               </span>
             </div>
             <div>
@@ -586,7 +518,7 @@ const PaymentPlanPreview = ({
               <div>
                 <span className="text-blue-700">Per Installment:</span>
                 <span className="font-medium ml-2">
-                  {formData.currency} {formData.installmentAmount.toLocaleString()}
+                  USD ${formData.installmentAmount.toLocaleString()}
                 </span>
               </div>
             )}
@@ -626,7 +558,7 @@ const PaymentPlanPreview = ({
                 </div>
                 <div className="text-right">
                   <div className="font-medium">
-                    {installment.currency} {installment.amount.toLocaleString()}
+                    USD ${installment.amount.toLocaleString()}
                   </div>
                   <div className="text-sm text-gray-500">
                     {formData.distributionType === 'custom' ? 'Custom' : 'Fixed'}
@@ -644,9 +576,9 @@ const PaymentPlanPreview = ({
             <div className="flex items-center">
               <AlertTriangle className="w-4 h-4 text-amber-600 mr-2" />
               <span className="text-sm text-amber-700">
-                Warning: Total installments ({formData.currency} {totalPreviewAmount.toLocaleString()})
-                differ from planned amount ({formData.currency} {formData.totalPlannedAmount.toLocaleString()})
-                by {formData.currency} {Math.abs(totalPreviewAmount - formData.totalPlannedAmount).toLocaleString()}
+                Warning: Total installments (USD ${totalPreviewAmount.toLocaleString()})
+                differ from planned amount (USD ${formData.totalPlannedAmount.toLocaleString()})
+                by USD ${Math.abs(totalPreviewAmount - formData.totalPlannedAmount).toLocaleString()}
               </span>
             </div>
           </CardContent>
@@ -658,7 +590,7 @@ const PaymentPlanPreview = ({
           <div className="flex justify-between items-center">
             <div>
               <div className="font-medium text-green-900">
-                Total: {formData.currency} {totalPreviewAmount.toLocaleString()}
+                Total: USD ${totalPreviewAmount.toLocaleString()}
               </div>
               <div className="text-sm text-green-700">
                 {previewInstallments.length} payments over {
@@ -737,18 +669,13 @@ export default function PaymentPlanDialog(props: PaymentPlanDialogProps) {
   const [showPreview, setShowPreview] = useState(false);
   const [installmentsModified, setInstallmentsModified] = useState(false);
   const [submitError, setSubmitError] = useState<string>("");
-  const previousCurrencyRef = useRef<string | undefined>(null);
-  const previousTotalAmountRef = useRef<number | undefined>(null);
+  const previousTotalAmountRef = useRef<number | undefined>(undefined);
   const isFormInitializedRef = useRef(false);
 
   // Dropdown state management variables
   const [paymentMethodOpen, setPaymentMethodOpen] = useState(false);
   const [methodDetailOpen, setMethodDetailOpen] = useState(false);
   const [pledgeSelectorOpen, setPledgeSelectorOpen] = useState(false);
-
-  const { data: exchangeRateData, isLoading: isLoadingRates } =
-    useExchangeRates();
-  const exchangeRates = exchangeRateData?.data?.rates;
 
   const isEditMode = mode === "edit" && !!paymentPlanId;
 
@@ -792,16 +719,11 @@ export default function PaymentPlanDialog(props: PaymentPlanDialogProps) {
     }
   }, [pledgesData, isEditMode, initialPledgeId, selectedPledgeId]);
 
-  // UPDATED: Get pledge data based on selected pledge in edit mode
+  // UPDATED: Get pledge data based on selected pledge in edit mode - all amounts in USD
   const effectivePledgeAmount =
     isEditMode && existingPlan
       ? Number.parseFloat(existingPlan?.pledgeOriginalAmount?.toString() || "0")
       : pledgeAmount || (pledgeData?.pledge.originalAmount ?? 0);
-
-  const effectivePledgeCurrency =
-    isEditMode && existingPlan
-      ? existingPlan?.currency
-      : pledgeCurrency || (pledgeData?.pledge.currency ?? "USD");
 
   const effectivePledgeDescription =
     isEditMode && existingPlan
@@ -835,7 +757,7 @@ export default function PaymentPlanDialog(props: PaymentPlanDialogProps) {
       frequency: "monthly" as const,
       distributionType: "fixed" as const,
       totalPlannedAmount: defaultAmount,
-      currency: (effectivePledgeCurrency || "USD") as "USD" | "ILS" | "EUR" | "JPY" | "GBP" | "AUD" | "CAD" | "ZAR",
+      currency: "USD" as const, // Always USD
       installmentAmount: 0,
       numberOfInstallments: 12,
       startDate: new Date().toISOString().split("T")[0],
@@ -856,7 +778,6 @@ export default function PaymentPlanDialog(props: PaymentPlanDialogProps) {
   const watchedNumberOfInstallments = form.watch("numberOfInstallments");
   const watchedTotalPlannedAmount = form.watch("totalPlannedAmount");
   const watchedInstallmentAmount = form.watch("installmentAmount");
-  const watchedCurrency = form.watch("currency");
   const watchedDistributionType = form.watch("distributionType");
 
   const regenerateInstallments = () => {
@@ -870,8 +791,7 @@ export default function PaymentPlanDialog(props: PaymentPlanDialogProps) {
       currentData.startDate,
       currentData.frequency,
       currentData.numberOfInstallments,
-      currentData.totalPlannedAmount,
-      currentData.currency || "USD" // Provide fallback to "USD" if currency is undefined
+      currentData.totalPlannedAmount
     ).map(inst => ({
       date: inst.date,
       amount: inst.amount,
@@ -888,33 +808,6 @@ export default function PaymentPlanDialog(props: PaymentPlanDialogProps) {
     }
   };
 
-  // NEW: Watch for changes that should trigger installment regeneration
-  useEffect(() => {
-    if (!isFormInitializedRef.current) return;
-
-    // Only auto-regenerate if we have custom installments (edit mode or custom distribution)
-    const hasCustomInstallments = form.watch("customInstallments") && form.watch("customInstallments")!.length > 0;
-
-    if (isEditMode && hasCustomInstallments) {
-      // Check if critical parameters changed
-      const currentTotalAmount = watchedTotalPlannedAmount;
-      const currentCurrency = watchedCurrency;
-
-      const totalAmountChanged = previousTotalAmountRef.current !== undefined &&
-        Math.abs((previousTotalAmountRef.current || 0) - currentTotalAmount) > 0.01;
-
-      const currencyChanged = previousCurrencyRef.current !== undefined &&
-        previousCurrencyRef.current !== currentCurrency;
-
-      if (totalAmountChanged || currencyChanged) {
-        // Show option to regenerate installments
-        regenerateInstallments();
-      }
-
-      previousTotalAmountRef.current = currentTotalAmount;
-    }
-  }, [watchedTotalPlannedAmount, watchedCurrency, isEditMode, form]);
-
   // Auto-generate installments for fixed plans in edit mode
   useEffect(() => {
     if (isEditMode && existingPlan && isFormInitializedRef.current) {
@@ -924,8 +817,7 @@ export default function PaymentPlanDialog(props: PaymentPlanDialogProps) {
           existingPlan.startDate?.split("T")[0] || "",
           existingPlan.frequency,
           existingPlan.numberOfInstallments || 1,
-          Number.parseFloat(existingPlan.totalPlannedAmount?.toString() || "0"),
-          existingPlan.currency
+          Number.parseFloat(existingPlan.totalPlannedAmount?.toString() || "0")
         ).map(inst => ({
           date: inst.date,
           amount: inst.amount,
@@ -940,68 +832,30 @@ export default function PaymentPlanDialog(props: PaymentPlanDialogProps) {
     }
   }, [existingPlan, isEditMode, form, isFormInitializedRef.current]);
 
-  // Enhanced currency conversion effect
+  // Simplified effect for amount changes (no currency conversion needed)
   useEffect(() => {
     if (isEditMode && !isFormInitializedRef.current) {
-      previousCurrencyRef.current = watchedCurrency;
       previousTotalAmountRef.current = watchedTotalPlannedAmount;
       return;
     }
 
-    if (
-      !isFormInitializedRef.current ||
-      !exchangeRates ||
-      !previousCurrencyRef.current ||
-      !watchedCurrency ||
-      previousCurrencyRef.current === watchedCurrency
-    ) {
-      previousCurrencyRef.current = watchedCurrency;
+    if (!isFormInitializedRef.current) {
       previousTotalAmountRef.current = watchedTotalPlannedAmount;
       return;
     }
 
-    const currentAmount = form.getValues("totalPlannedAmount");
-    if (currentAmount > 0) {
-      const convertedAmount = convertAmount(
-        currentAmount,
-        previousCurrencyRef.current,
-        watchedCurrency,
-        exchangeRates
-      );
-      const roundedAmount = roundToPrecision(convertedAmount, 2);
-      form.setValue("totalPlannedAmount", roundedAmount);
+    // Update custom installments when total amount changes
+    if (isEditMode && form.watch("customInstallments") && form.watch("customInstallments")!.length > 0) {
+      const currentAmount = form.getValues("totalPlannedAmount");
+      const previousAmount = previousTotalAmountRef.current;
 
-      // Update custom installments with currency conversion
-      const customInstallments = form.getValues("customInstallments");
-      if (customInstallments && customInstallments.length > 0) {
-        const convertedInstallments = customInstallments.map(inst => ({
-          ...inst,
-          amount: roundToPrecision(convertAmount(
-            inst.amount,
-            previousCurrencyRef.current!,
-            watchedCurrency,
-            exchangeRates
-          ), 2)
-        }));
-        form.setValue("customInstallments", convertedInstallments);
-
-        if (isEditMode) {
-          setInstallmentsModified(true);
-        }
-      }
-
-      if (!manualInstallment) {
-        const installments = form.getValues("numberOfInstallments");
-        if (installments > 0) {
-          const newInstallmentAmount = roundToPrecision(roundedAmount / installments, 2);
-          form.setValue("installmentAmount", newInstallmentAmount);
-        }
+      if (previousAmount && previousAmount !== currentAmount && Math.abs(previousAmount - currentAmount) > 0.01) {
+        regenerateInstallments();
       }
     }
 
-    previousCurrencyRef.current = watchedCurrency;
     previousTotalAmountRef.current = watchedTotalPlannedAmount;
-  }, [watchedCurrency, exchangeRates, form, manualInstallment, isEditMode]);
+  }, [watchedTotalPlannedAmount, isEditMode, form]);
 
   useEffect(() => {
     if (isEditMode && existingPlan && !isFormInitializedRef.current) {
@@ -1015,7 +869,7 @@ export default function PaymentPlanDialog(props: PaymentPlanDialogProps) {
         totalPlannedAmount: Number.parseFloat(
           existingPlan.totalPlannedAmount?.toString() || "0"
         ),
-        currency: existingPlan.currency as any,
+        currency: "USD" as const, // Always USD
         installmentAmount: Number.parseFloat(
           existingPlan.installmentAmount?.toString() || "0"
         ),
@@ -1031,7 +885,6 @@ export default function PaymentPlanDialog(props: PaymentPlanDialogProps) {
       };
 
       form.reset(planData);
-      previousCurrencyRef.current = existingPlan.currency;
       previousTotalAmountRef.current = Number.parseFloat(existingPlan.totalPlannedAmount?.toString() || "0");
       isFormInitializedRef.current = true;
     }
@@ -1046,8 +899,7 @@ export default function PaymentPlanDialog(props: PaymentPlanDialogProps) {
       if (isEditMode && enablePledgeSelectorInEdit && pledgeData?.pledge) {
         const newDefaultAmount = pledgeData.pledge.remainingBalance || pledgeData.pledge.originalAmount;
         form.setValue("totalPlannedAmount", newDefaultAmount);
-        form.setValue("currency", pledgeData.pledge.currency as any);
-        previousCurrencyRef.current = pledgeData.pledge.currency;
+        // Currency is always USD, no need to update
         previousTotalAmountRef.current = newDefaultAmount;
       }
     }
@@ -1058,8 +910,7 @@ export default function PaymentPlanDialog(props: PaymentPlanDialogProps) {
       const newDefaultAmount =
         pledgeData.pledge.remainingBalance || pledgeData.pledge.originalAmount;
       form.setValue("totalPlannedAmount", newDefaultAmount);
-      form.setValue("currency", pledgeData.pledge.currency as any);
-      previousCurrencyRef.current = pledgeData.pledge.currency;
+      // Currency is always USD, no need to update
       previousTotalAmountRef.current = newDefaultAmount;
       isFormInitializedRef.current = true;
     }
@@ -1075,13 +926,12 @@ export default function PaymentPlanDialog(props: PaymentPlanDialogProps) {
     if (
       !isEditMode &&
       !isFormInitializedRef.current &&
-      effectivePledgeCurrency
+      defaultAmount
     ) {
-      previousCurrencyRef.current = effectivePledgeCurrency;
       previousTotalAmountRef.current = defaultAmount;
       isFormInitializedRef.current = true;
     }
-  }, [isEditMode, effectivePledgeCurrency, defaultAmount]);
+  }, [isEditMode, defaultAmount]);
 
   // Enhanced automatic calculation for fixed distribution
   useEffect(() => {
@@ -1171,7 +1021,6 @@ export default function PaymentPlanDialog(props: PaymentPlanDialogProps) {
     setInstallmentsModified(false);
     setSubmitError("");
     isFormInitializedRef.current = false;
-    previousCurrencyRef.current = undefined;
     previousTotalAmountRef.current = undefined;
 
     // Reset dropdown states
@@ -1187,7 +1036,7 @@ export default function PaymentPlanDialog(props: PaymentPlanDialogProps) {
         totalPlannedAmount: Number.parseFloat(
           existingPlan.totalPlannedAmount?.toString() || "0"
         ),
-        currency: existingPlan.currency as any,
+        currency: "USD" as const, // Always USD
         installmentAmount: Number.parseFloat(
           existingPlan.installmentAmount?.toString() || "0"
         ),
@@ -1204,7 +1053,6 @@ export default function PaymentPlanDialog(props: PaymentPlanDialogProps) {
       };
 
       form.reset(originalPlanData);
-      previousCurrencyRef.current = existingPlan.currency;
       previousTotalAmountRef.current = Number.parseFloat(existingPlan.totalPlannedAmount?.toString() || "0");
       isFormInitializedRef.current = true;
       setIsEditing(false);
@@ -1218,7 +1066,7 @@ export default function PaymentPlanDialog(props: PaymentPlanDialogProps) {
         planName: "",
         frequency: "monthly" as const,
         totalPlannedAmount: newDefaultAmount,
-        currency: effectivePledgeCurrency as any,
+        currency: "USD" as const, // Always USD
         installmentAmount: 0,
         numberOfInstallments: 12,
         startDate: new Date().toISOString().split("T")[0],
@@ -1232,7 +1080,6 @@ export default function PaymentPlanDialog(props: PaymentPlanDialogProps) {
         customInstallments: undefined,
       });
 
-      previousCurrencyRef.current = effectivePledgeCurrency;
       previousTotalAmountRef.current = newDefaultAmount;
       setTimeout(() => {
         isFormInitializedRef.current = true;
@@ -1259,10 +1106,8 @@ export default function PaymentPlanDialog(props: PaymentPlanDialogProps) {
         finalData.numberOfInstallments = data.customInstallments?.length || 0;
       }
 
-      // Ensure currency is properly set
-      if (!finalData.currency) {
-        finalData.currency = "USD";
-      }
+      // Ensure currency is USD
+      finalData.currency = "USD";
 
       // Transform custom installments for API
       const submissionData = {
@@ -1297,13 +1142,6 @@ export default function PaymentPlanDialog(props: PaymentPlanDialogProps) {
 
   const handlePreviewConfirm = () => {
     const formData = form.getValues();
-
-    // Ensure currency is set (should always be true due to form validation)
-    if (!formData.currency) {
-      form.setError('currency', { message: 'Currency is required' });
-      return;
-    }
-
     setShowPreview(false);
     onSubmit(formData as PaymentPlanFormData);
   };
@@ -1337,7 +1175,6 @@ export default function PaymentPlanDialog(props: PaymentPlanDialogProps) {
       setInstallmentsModified(false);
       setSubmitError("");
       isFormInitializedRef.current = false;
-      previousCurrencyRef.current = undefined;
       previousTotalAmountRef.current = undefined;
 
       // Reset dropdown states
@@ -1395,11 +1232,10 @@ export default function PaymentPlanDialog(props: PaymentPlanDialogProps) {
 
   const pledgeOptions =
     pledgesData?.pledges?.map((pledge) => ({
-      label: `#${pledge.id} - ${pledge.description || "No description"} (${pledge.currency
-        } ${Number.parseFloat(pledge.balance.toString()).toLocaleString()})`,
+      label: `#${pledge.id} - ${pledge.description || "No description"} (USD $${Number.parseFloat(pledge.balance.toString()).toLocaleString()})`,
       value: pledge.id,
       balance: Number.parseFloat(pledge.balance.toString()),
-      currency: pledge.currency,
+      currency: "USD", // Always USD
       description: pledge.description,
     })) || [];
 
@@ -1448,8 +1284,7 @@ export default function PaymentPlanDialog(props: PaymentPlanDialogProps) {
                 plan for pledge: {effectivePledgeDescription}
                 {effectiveRemainingBalance > 0 && (
                   <span className="block mt-1 text-sm text-muted-foreground">
-                    Remaining Balance: {effectivePledgeCurrency}{" "}
-                    {effectiveRemainingBalance.toLocaleString()}
+                    Remaining Balance: USD ${effectiveRemainingBalance.toLocaleString()}
                   </span>
                 )}
                 {(pledgeData?.contact || existingPlan) && (
@@ -1457,13 +1292,6 @@ export default function PaymentPlanDialog(props: PaymentPlanDialogProps) {
                     Contact: {pledgeData?.contact?.fullName || existingPlan?.pledgeContact || "Loading..."}
                   </span>
                 )}
-                <div className="mt-2">
-                  <ExchangeRateDisplay
-                    currency={effectivePledgeCurrency}
-                    exchangeRates={exchangeRates}
-                    isLoading={isLoadingRates}
-                  />
-                </div>
               </div>
             )}
           </DialogDescription>
@@ -1473,7 +1301,7 @@ export default function PaymentPlanDialog(props: PaymentPlanDialogProps) {
           <PaymentPlanPreview
             formData={{
               ...form.getValues(),
-              currency: form.getValues().currency || "USD",
+              currency: "USD", // Always USD
               distributionType: form.getValues().distributionType || "fixed",
               autoRenew: form.getValues().autoRenew || false,
               pledgeId: form.getValues().pledgeId || 0,
@@ -1606,7 +1434,7 @@ export default function PaymentPlanDialog(props: PaymentPlanDialogProps) {
                         name="totalPlannedAmount"
                         render={({ field }) => (
                           <FormItem>
-                            <FormLabel>Total Planned Amount *</FormLabel>
+                            <FormLabel>Total Planned Amount (USD) *</FormLabel>
                             <FormControl>
                               <Input
                                 type="number"
@@ -1625,33 +1453,10 @@ export default function PaymentPlanDialog(props: PaymentPlanDialogProps) {
                         )}
                       />
 
-                      <FormField
-                        control={form.control}
-                        name="currency"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>Currency *</FormLabel>
-                            <Select
-                              onValueChange={field.onChange}
-                              value={field.value || "USD"}
-                            >
-                              <FormControl>
-                                <SelectTrigger>
-                                  <SelectValue placeholder="Select currency" />
-                                </SelectTrigger>
-                              </FormControl>
-                              <SelectContent>
-                                {supportedCurrencies.map((curr) => (
-                                  <SelectItem key={curr} value={curr}>
-                                    {curr}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                            <FormMessage className="text-sm text-red-600 mt-1" />
-                          </FormItem>
-                        )}
-                      />
+                      {/* Currency field removed - always USD */}
+                      <div className="flex items-center justify-center bg-gray-50 rounded-md border p-3">
+                        <span className="text-lg font-semibold text-gray-600">USD</span>
+                      </div>
                     </div>
 
                     <FormField
@@ -1925,7 +1730,7 @@ export default function PaymentPlanDialog(props: PaymentPlanDialogProps) {
                                 <div className="flex items-center">
                                   <RefreshCw className="w-4 h-4 text-blue-600 mr-2" />
                                   <span className="text-sm text-blue-700">
-                                    Installments have been automatically updated to match the new amount and currency.
+                                    Installments have been automatically updated to match the new amount.
                                   </span>
                                 </div>
                               </CardContent>
@@ -1943,7 +1748,7 @@ export default function PaymentPlanDialog(props: PaymentPlanDialogProps) {
                               <CardContent className="text-sm text-blue-800">
                                 <div>Total Installments: {form.watch("customInstallments")?.length || 0}</div>
                                 <div>
-                                  Total Amount: {form.watch("currency")} {
+                                  Total Amount: USD ${
                                     roundToPrecision(form.watch("customInstallments")?.reduce((sum, inst) => sum + (inst.amount || 0), 0) || 0, 2).toLocaleString()
                                   }
                                 </div>
@@ -1983,7 +1788,7 @@ export default function PaymentPlanDialog(props: PaymentPlanDialogProps) {
                                     name={`customInstallments.${index}.amount`}
                                     render={({ field }) => (
                                       <FormItem>
-                                        <FormLabel>Amount</FormLabel>
+                                        <FormLabel>Amount (USD)</FormLabel>
                                         <FormControl>
                                           <Input
                                             type="number"
@@ -2039,7 +1844,7 @@ export default function PaymentPlanDialog(props: PaymentPlanDialogProps) {
                                   {/* Show paid status for existing installments */}
                                   {isEditMode && installment.isPaid && (
                                     <div className="col-span-3 text-sm text-green-600 bg-green-50 p-2 rounded">
-                                      ✓ Paid on {installment.paidDate} - Amount: {form.watch("currency")} {installment.paidAmount}
+                                      ✓ Paid on {installment.paidDate} - Amount: USD ${installment.paidAmount}
                                     </div>
                                   )}
                                 </div>
@@ -2124,7 +1929,7 @@ export default function PaymentPlanDialog(props: PaymentPlanDialogProps) {
                               name="installmentAmount"
                               render={({ field }) => (
                                 <FormItem>
-                                  <FormLabel>Installment Amount *</FormLabel>
+                                  <FormLabel>Installment Amount (USD) *</FormLabel>
                                   <FormControl>
                                     <Input
                                       type="number"
@@ -2277,8 +2082,7 @@ export default function PaymentPlanDialog(props: PaymentPlanDialogProps) {
                   <CardContent>
                     <div className="grid grid-cols-2 gap-2 text-sm text-blue-800">
                       <div>
-                        Total Amount: {form.watch("currency")}{" "}
-                        {form.watch("totalPlannedAmount")?.toLocaleString() || 0}
+                        Total Amount: USD ${form.watch("totalPlannedAmount")?.toLocaleString() || 0}
                       </div>
                       <div>
                         Installments: {
@@ -2289,8 +2093,7 @@ export default function PaymentPlanDialog(props: PaymentPlanDialogProps) {
                       </div>
                       {(form.watch("distributionType") !== "custom" && !(isEditMode && form.watch("customInstallments"))) && (
                         <div>
-                          Per Payment: {form.watch("currency")}{" "}
-                          {form.watch("installmentAmount")?.toLocaleString() || 0}
+                          Per Payment: USD ${form.watch("installmentAmount")?.toLocaleString() || 0}
                         </div>
                       )}
                       <div>
@@ -2315,21 +2118,6 @@ export default function PaymentPlanDialog(props: PaymentPlanDialogProps) {
                           </span>
                         </div>
                       )}
-                      {exchangeRates &&
-                        watchedCurrency &&
-                        watchedCurrency !== "USD" && (
-                          <div className="col-span-2 pt-2 border-t border-blue-200">
-                            <div className="text-xs text-blue-600">
-                              USD Equivalent: ~$
-                              {roundToPrecision(
-                                (form.watch("totalPlannedAmount") || 0) *
-                                Number.parseFloat(
-                                  exchangeRates[watchedCurrency] || "1"
-                                ), 2
-                              ).toLocaleString()}
-                            </div>
-                          </div>
-                        )}
                       {manualInstallment &&
                         (form.watch("distributionType") !== "custom" && !(isEditMode && form.watch("customInstallments"))) &&
                         watchedInstallmentAmount &&
@@ -2337,13 +2125,10 @@ export default function PaymentPlanDialog(props: PaymentPlanDialogProps) {
                           <div className="col-span-2 pt-2 border-t border-blue-200 text-xs">
                             <div className="flex justify-between">
                               <span>
-                                Manual Total ({form.watch("numberOfInstallments")} ×{" "}
-                                {form.watch("currency")}{" "}
-                                {form.watch("installmentAmount")}):
+                                Manual Total ({form.watch("numberOfInstallments")} × USD ${form.watch("installmentAmount")}):
                               </span>
                               <span className="font-medium">
-                                {form.watch("currency")}{" "}
-                                {roundToPrecision(
+                                USD ${roundToPrecision(
                                   (form.watch("numberOfInstallments") || 0) *
                                   (form.watch("installmentAmount") || 0), 2
                                 ).toLocaleString()}
@@ -2357,8 +2142,7 @@ export default function PaymentPlanDialog(props: PaymentPlanDialogProps) {
                                 <div className="flex justify-between text-amber-700 mt-1">
                                   <span>Difference from planned total:</span>
                                   <span className="font-medium">
-                                    {form.watch("currency")}{" "}
-                                    {roundToPrecision(Math.abs(
+                                    USD ${roundToPrecision(Math.abs(
                                       (form.watch("numberOfInstallments") || 0) *
                                       (form.watch("installmentAmount") || 0) -
                                       (form.watch("totalPlannedAmount") || 0)
@@ -2371,18 +2155,6 @@ export default function PaymentPlanDialog(props: PaymentPlanDialogProps) {
                     </div>
                   </CardContent>
                 </Card>
-
-                {/* Error display */}
-                {/* {submitError && (
-                  <Card className="border-red-200 bg-red-50">
-                    <CardContent className="p-3">
-                      <div className="flex items-center">
-                        <AlertTriangle className="w-4 h-4 text-red-600 mr-2" />
-                        <span className="text-sm text-red-700">{submitError}</span>
-                      </div>
-                    </CardContent>
-                  </Card>
-                )} */}
 
                 {isEditing && (
                   <div className="flex justify-end space-x-2 pt-4 border-t">
@@ -2429,3 +2201,4 @@ export default function PaymentPlanDialog(props: PaymentPlanDialogProps) {
     </Dialog>
   );
 }
+  

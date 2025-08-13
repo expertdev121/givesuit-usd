@@ -206,7 +206,7 @@ export default function ContactsTable() {
                 Phone
               </TableHead>
               <TableHead className="font-semibold text-gray-900">
-                Total Pledged (USD)
+                Total Pledged
               </TableHead>
               <TableHead className="font-semibold text-gray-900">
                 Action
