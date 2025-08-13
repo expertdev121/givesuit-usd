@@ -125,7 +125,7 @@ const methodDetails = [
   { value: "chai_charitable", label: "Chai Charitable" },
   { value: "charityvest_inc", label: "Charityvest Inc." },
   { value: "cjp", label: "CJP" },
-  { value: "donors_fund", label: "Donors&#39; Fund" },
+  { value: "donors_fund", label: "Donors' Fund" },
   { value: "earthport", label: "EarthPort" },
   { value: "e_transfer", label: "e-transfer" },
   { value: "facts", label: "FACTS" },
@@ -1301,7 +1301,7 @@ export default function PaymentFormDialog({
                                 <div className="space-y-0.5">
                                   <FormLabel className="text-base">Receipt Issued</FormLabel>
                                   <DialogDescription>
-                                    Mark if a receipt has been issued for this allocation's payment.
+                                    Mark if a receipt has been issued for this allocation&apos;s payment.
                                   </DialogDescription>
                                 </div>
                                 <FormControl>
