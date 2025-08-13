@@ -51,7 +51,6 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import PledgeDialog from "../forms/pledge-form";
-import { useExchangeRates } from "@/lib/query/useExchangeRates";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { useCreatePaymentMutation } from "@/lib/query/payments/usePaymentQuery";
@@ -93,17 +92,6 @@ const useSolicitors = (params: { search?: string; status?: "active" | "inactive"
       return response.json();
     },
   });
-
-const supportedCurrencies = [
-  "USD",
-  "ILS",
-  "EUR",
-  "JPY",
-  "GBP",
-  "AUD",
-  "CAD",
-  "ZAR",
-] as const;
 
 const paymentMethods = [
   { value: "ach", label: "ACH" },
@@ -207,12 +195,9 @@ const allocationSchema = z.object({
   receiptIssued: z.boolean().optional(),
 });
 
-// Payment schema without common receipt fields
+// Payment schema without currency and exchange rate fields
 const paymentSchema = z.object({
   amount: z.number().optional(),
-  currency: z.enum(supportedCurrencies).optional(),
-  amountUsd: z.number().optional(),
-  exchangeRate: z.number().optional(),
   paymentDate: z.string().optional(),
   receivedDate: z.string().optional().nullable(),
   paymentMethod: z.string().optional(),
@@ -252,12 +237,6 @@ export default function PaymentFormDialog({
   contactId: propContactId,
   showPledgeSelector = false,
 }: PaymentDialogProps) {
-  const {
-    data: exchangeRatesData,
-    isLoading: isLoadingRates,
-    error: ratesError,
-    refetch: refetchRates,
-  } = useExchangeRates();
   const { data: solicitorsData, isLoading: isLoadingSolicitors } = useSolicitors({ status: "active" });
   const createPaymentMutation = useCreatePaymentMutation();
 
@@ -277,15 +256,10 @@ export default function PaymentFormDialog({
     { enabled: !!contactId }
   );
 
-  const isLoadingAllInstallments = false;
-
   const form = useForm<PaymentFormData>({
     resolver: zodResolver(paymentSchema),
     defaultValues: {
       amount: 0,
-      currency: "USD",
-      exchangeRate: 1,
-      amountUsd: 0,
       paymentDate: new Date().toISOString().split("T")[0],
       receivedDate: null,
       paymentMethod: "cash",
@@ -334,21 +308,9 @@ export default function PaymentFormDialog({
     name: "allocations",
   });
 
-  const setCurrencyWithFallback = (currency: string) => {
-    if (supportedCurrencies.includes(currency as typeof supportedCurrencies[number])) {
-      form.setValue("currency", currency as typeof supportedCurrencies[number]);
-    } else {
-      form.setValue("currency", "USD");
-      console.warn(`Unsupported currency: ${currency}, defaulting to USD`);
-    }
-  };
-
-  const watchedCurrency = form.watch("currency");
   const watchedAmount = form.watch("amount");
-  const watchedPaymentDate = form.watch("paymentDate");
   const watchedSolicitorId = form.watch("solicitorId");
   const watchedBonusPercentage = form.watch("bonusPercentage");
-  const watchedExchangeRate = form.watch("exchangeRate");
   const watchedAllocations = form.watch("allocations");
   const watchedIsSplitPayment = form.watch("isSplitPayment");
   const watchedMainPledgeId = form.watch("pledgeId");
@@ -365,26 +327,6 @@ export default function PaymentFormDialog({
   );
 
   const effectivePledgeDescription = pledgeData?.pledge?.description || "N/A";
-  const effectivePledgeCurrency = pledgeData?.pledge?.currency || "USD";
-
-  const getExchangeRate = (currency: string): number => {
-    if (currency === "USD") return 1;
-    const rates = exchangeRatesData?.data?.rates;
-    if (rates && rates.hasOwnProperty(currency)) {
-      const rate = parseFloat(rates[currency]);
-      return isNaN(rate) ? 1 : rate;
-    }
-    console.warn(`Missing exchange rate for ${currency}, defaulting to 1`);
-    return 1;
-  };
-
-  // Set exchange rate automatically on currency change
-  useEffect(() => {
-    if (watchedCurrency && exchangeRatesData?.data?.rates) {
-      const autoRate = getExchangeRate(watchedCurrency);
-      form.setValue("exchangeRate", autoRate, { shouldValidate: true, shouldDirty: true });
-    }
-  }, [watchedCurrency, exchangeRatesData, form]);
 
   // Set initial pledge as default values when dialog opens
   useEffect(() => {
@@ -397,31 +339,10 @@ export default function PaymentFormDialog({
           const balance = parseFloat(initialPledge.balance);
           form.setValue("amount", balance);
           form.setValue("allocations.0.allocatedAmount", balance);
-          const currency = initialPledge.currency as typeof supportedCurrencies[number];
-          if (supportedCurrencies.includes(currency)) {
-            form.setValue("currency", currency);
-          }
         }
       }
     }
   }, [initialPledgeId, form, pledgesData, watchedIsSplitPayment]);
-
-  // Update amountUsd whenever amount, currency or exchangeRate changes
-  useEffect(() => {
-    const currency = form.getValues("currency");
-    const amount = form.getValues("amount");
-    let currentExchangeRate = form.getValues("exchangeRate");
-    currentExchangeRate = currentExchangeRate && currentExchangeRate > 0 ? currentExchangeRate : 1;
-
-    if (currency && amount != null) {
-      const rate = currency === "USD" ? 1 : currentExchangeRate;
-      const usdAmount = amount*rate;
-      form.setValue("amountUsd", Math.round(usdAmount * 100) / 100, {
-        shouldValidate: true,
-        shouldDirty: true,
-      });
-    }
-  }, [watchedCurrency, watchedAmount, watchedExchangeRate, form]);
 
   // Update bonusAmount when bonusPercentage or amount changes
   useEffect(() => {
@@ -439,9 +360,6 @@ export default function PaymentFormDialog({
   const resetForm = useCallback(() => {
     form.reset({
       amount: 0,
-      currency: "USD",
-      exchangeRate: 1,
-      amountUsd: 0,
       paymentDate: new Date().toISOString().split("T")[0],
       receivedDate: null,
       paymentMethod: "cash",
@@ -486,51 +404,17 @@ export default function PaymentFormDialog({
     setShowSolicitorSection(false);
   }, [form, initialPledgeId]);
 
-  const isValidCurrency = (currency: string): currency is typeof supportedCurrencies[number] => {
-    return supportedCurrencies.includes(currency as typeof supportedCurrencies[number]);
-  };
-
-  const convertAmountBetweenCurrencies = (
-    amount: number,
-    fromCurrency: string,
-    toCurrency: string,
-    exchangeRates: Record<string, string> | undefined
-  ): number => {
-    const validFromCurrency = isValidCurrency(fromCurrency) ? fromCurrency : "USD";
-    const validToCurrency = isValidCurrency(toCurrency) ? toCurrency : "USD";
-
-    if (validFromCurrency === validToCurrency || !exchangeRates) return Math.round(amount * 100) / 100;
-
-    const fromRate = parseFloat(exchangeRates[validFromCurrency] || "1");
-    const toRate = parseFloat(exchangeRates[validToCurrency] || "1");
-
-    if (isNaN(fromRate) || isNaN(toRate) || fromRate === 0 || toRate === 0) {
-      console.warn(
-        `Invalid exchange rates for ${validFromCurrency} or ${validToCurrency}, defaulting to direct conversion`
-      );
-      return Math.round(amount * 100) / 100;
-    }
-
-    const amountInUsd = amount / fromRate;
-    const convertedAmount = amountInUsd * toRate;
-
-    return Math.round(convertedAmount * 100) / 100;
-  };
-
   const onSubmit = async (data: PaymentFormData) => {
     try {
-      // Convert exchangeRate and amounts to numbers explicitly (if strings)
-      const exchangeRateNum = Number(data.exchangeRate);
       const amountNum = Number(data.amount);
-      const amountUsdNum = Number(data.amountUsd);
 
       console.log("Form submitted with data:", data);
       const isSplit = data.isSplitPayment;
       const commonPaymentFields = {
         amount: amountNum,
-        currency: data.currency,
-        amountUsd: amountUsdNum,
-        exchangeRate: exchangeRateNum,
+        currency: "USD", // Always USD
+        amountUsd: amountNum, // Same as amount since it's always USD
+        exchangeRate: 1, // Always 1 for USD
         paymentDate: data.paymentDate,
         receivedDate: data.receivedDate,
         paymentMethod: data.paymentMethod,
@@ -561,19 +445,8 @@ export default function PaymentFormDialog({
               if (!targetPledge) {
                 throw new Error(`Pledge with ID ${allocation.pledgeId} not found for allocation.`);
               }
-              const paymentCurrency = data.currency || "USD";
-              const validPaymentCurrency = isValidCurrency(paymentCurrency) ? paymentCurrency : "USD";
 
               const allocatedAmountVal = allocation.allocatedAmount || 0;
-
-              // You may want to also convert and send allocatedAmountInPledgeCurrency if needed by backend,
-              // currently sending allocatedAmount in payment currency per your code
-              // const allocatedAmountInPledgeCurrency = convertAmountBetweenCurrencies(
-              //   allocatedAmountVal,
-              //   validPaymentCurrency,
-              //   targetPledge.currency,
-              //   exchangeRatesData?.data?.rates
-              // );
 
               return {
                 pledgeId: String(allocation.pledgeId),
@@ -631,7 +504,7 @@ export default function PaymentFormDialog({
 
   const pledgeOptions =
     pledgesData?.pledges?.map((pledge: Pledge) => ({
-      label: `#${pledge.id} - ${pledge.description || "No description"} (${pledge.currency} ${parseFloat(pledge.balance).toLocaleString()})`,
+      label: `#${pledge.id} - ${pledge.description || "No description"} ($${parseFloat(pledge.balance).toLocaleString()})`,
       value: pledge.id,
       balance: parseFloat(pledge.balance),
       currency: pledge.currency,
@@ -680,7 +553,7 @@ export default function PaymentFormDialog({
           <DialogTitle>Add Payment</DialogTitle>
           <DialogDescription>
             {watchedIsSplitPayment ? (
-              "Record a split payment across multiple pledges"
+              "Record a split payment across multiple pledges (USD only)"
             ) : isLoadingPledge ? (
               "Loading pledge details..."
             ) : (
@@ -688,8 +561,7 @@ export default function PaymentFormDialog({
                 Record a payment for pledge: {effectivePledgeDescription}
                 {pledgeData?.pledge?.remainingBalance && (
                   <span className="block mt-1 text-sm text-muted-foreground">
-                    Remaining Balance: {effectivePledgeCurrency}{" "}
-                    {pledgeData.pledge.remainingBalance.toLocaleString()}
+                    Remaining Balance: ${pledgeData.pledge.remainingBalance.toLocaleString()}
                   </span>
                 )}
                 {pledgeData?.contact && (
@@ -753,10 +625,6 @@ export default function PaymentFormDialog({
                               const balance = parseFloat(initialPledge.balance);
                               form.setValue("amount", balance);
                               form.setValue("allocations.0.allocatedAmount", balance);
-                              form.setValue(
-                                "currency",
-                                initialPledge.currency as typeof supportedCurrencies[number]
-                              );
                             }
                           }
                         }
@@ -815,10 +683,6 @@ export default function PaymentFormDialog({
                                           form.setValue("allocations.0.pledgeId", pledge.value);
                                           form.setValue("allocations.0.allocatedAmount", parseFloat(pledge.balance));
                                           form.setValue("amount", parseFloat(pledge.balance));
-                                          const currency = pledge.currency as typeof supportedCurrencies[number];
-                                          if (supportedCurrencies.includes(currency)) {
-                                            form.setValue("currency", currency);
-                                          }
                                         }}
                                       >
                                         {pledge.label}
@@ -845,7 +709,7 @@ export default function PaymentFormDialog({
                     name="amount"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel>Payment Amount</FormLabel>
+                        <FormLabel>Payment Amount (USD)</FormLabel>
                         <FormControl>
                           <Input
                             type="number"
@@ -856,59 +720,6 @@ export default function PaymentFormDialog({
                               field.onChange(value ? parseFloat(value) : 0);
                             }}
                           />
-                        </FormControl>
-                      </FormItem>
-                    )}
-                  />
-
-                  <FormField
-                    control={form.control}
-                    name="currency"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Currency</FormLabel>
-                        <Select onValueChange={field.onChange} value={field.value}>
-                          <FormControl>
-                            <SelectTrigger>
-                              <SelectValue placeholder="Select a currency" />
-                            </SelectTrigger>
-                          </FormControl>
-                          <SelectContent>
-                            {supportedCurrencies.map((currency) => (
-                              <SelectItem key={currency} value={currency}>
-                                {currency}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </FormItem>
-                    )}
-                  />
-
-                  {/* Exchange Rate - Non-editable input */}
-                  <FormField
-                    control={form.control}
-                    name="exchangeRate"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>
-                          Exchange Rate (1 {watchedCurrency} = {field.value} USD)
-                        </FormLabel>
-                        <FormControl>
-                          <Input type="number" step="0.0001" {...field} disabled />
-                        </FormControl>
-                      </FormItem>
-                    )}
-                  />
-
-                  <FormField
-                    control={form.control}
-                    name="amountUsd"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Amount in USD</FormLabel>
-                        <FormControl>
-                          <Input type="number" step="0.01" {...field} disabled />
                         </FormControl>
                       </FormItem>
                     )}
@@ -944,7 +755,7 @@ export default function PaymentFormDialog({
 
             <Card>
               <CardHeader>
-                <CardTitle className="text-lg">Payment Method &amp; Status</CardTitle>
+                <CardTitle className="text-lg">Payment Method & Status</CardTitle>
               </CardHeader>
               <CardContent>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1261,7 +1072,7 @@ export default function PaymentFormDialog({
                       name="bonusAmount"
                       render={({ field }) => (
                         <FormItem>
-                          <FormLabel>Bonus Amount</FormLabel>
+                          <FormLabel>Bonus Amount (USD)</FormLabel>
                           <FormControl>
                             <Input type="number" step="0.01" {...field} disabled value={field.value ?? ""} />
                           </FormControl>
@@ -1307,7 +1118,7 @@ export default function PaymentFormDialog({
                     </Badge>
                   </CardTitle>
                   <DialogDescription>
-                    Add allocation amounts for this split payment. All allocations must use the same currency as the payment.
+                    Add allocation amounts for this split payment. All amounts are in USD.
                   </DialogDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
@@ -1403,7 +1214,7 @@ export default function PaymentFormDialog({
                             name={`allocations.${index}.allocatedAmount`}
                             render={({ field }) => (
                               <FormItem>
-                                <FormLabel>Allocated Amount *</FormLabel>
+                                <FormLabel>Allocated Amount (USD) *</FormLabel>
                                 <FormControl>
                                   <Input
                                     type="number"
@@ -1518,22 +1329,20 @@ export default function PaymentFormDialog({
                     <div className="flex justify-between items-center font-medium">
                       <span>Total Allocated:</span>
                       <span className={cn("text-lg", remainingToAllocate === 0 ? "text-green-600" : "text-red-600")}>
-                        {watchedCurrency}{" "}
-                        {totalAllocatedAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        ${totalAllocatedAmount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                       </span>
                     </div>
                     <div className="flex justify-between items-center text-sm text-gray-600 mt-1">
                       <span>Payment Amount:</span>
                       <span>
-                        {watchedCurrency}{" "}
-                        {(watchedAmount || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        ${(watchedAmount || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                       </span>
                     </div>
                     {remainingToAllocate !== 0 && (
                       <div className="mt-2 p-2 bg-red-50 border border-red-200 rounded-md">
                         <p className="text-sm text-red-600 font-medium">⚠️ Validation Error</p>
                         <p className="text-xs text-red-600 mt-1">
-                          Total allocated amount ({totalAllocatedAmount.toFixed(2)}) must equal payment amount (
+                          Total allocated amount (${totalAllocatedAmount.toFixed(2)}) must equal payment amount ($
                           {(watchedAmount || 0).toFixed(2)})
                         </p>
                       </div>
@@ -1578,7 +1387,6 @@ export default function PaymentFormDialog({
                 type="submit"
                 disabled={
                   createPaymentMutation.isPending ||
-                  isLoadingRates ||
                   isLoadingSolicitors ||
                   isLoadingPledges ||
                   (watchedIsSplitPayment && remainingToAllocate !== 0)

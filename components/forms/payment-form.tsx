@@ -32,23 +32,10 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
-import { useExchangeRates } from "@/lib/query/useExchangeRates";
 import { toast } from "sonner";
 import { useCreatePaymentMutation } from "@/lib/query/payments/usePaymentQuery";
 import { X, Plus, Users } from "lucide-react";
 import { cn } from "@/lib/utils";
-
-// Define literal tuples for enums
-const supportedCurrencies = [
-  "USD",
-  "ILS",
-  "EUR",
-  "JPY",
-  "GBP",
-  "AUD",
-  "CAD",
-  "ZAR",
-] as const;
 
 const paymentMethodValues = [
   "ach",
@@ -141,7 +128,7 @@ const NO_SELECTION = "__NONE__"; // Sentinel for 'None' selection for Select com
 // Allocation schema with receipt fields per allocation
 const allocationSchema = z.object({
   pledgeId: z.number().positive(),
-  amount: z.number().nonnegative(), // Changed from allocatedAmount to amount
+  amount: z.number().nonnegative(),
   installmentScheduleId: z.number().optional().nullable(),
   notes: z.string().optional().nullable(),
   receiptNumber: z.string().optional().nullable(),
@@ -149,13 +136,13 @@ const allocationSchema = z.object({
   receiptIssued: z.boolean().optional(),
 });
 
-// Payment schema
+// Payment schema - simplified for USD only
 const paymentSchema = z.object({
   pledgeId: z.number().optional().nullable(),
   amount: z.number().nonnegative(),
-  currency: z.enum(supportedCurrencies),
+  currency: z.literal("USD"),
   amountUsd: z.number().nonnegative(),
-  exchangeRate: z.number().positive(),
+  exchangeRate: z.literal(1),
   paymentDate: z.string(),
   receivedDate: z.string().optional().nullable(),
   paymentMethod: z.enum(paymentMethodValues).optional(),
@@ -180,7 +167,7 @@ interface PaymentDialogProps {
   onOpenChange: (open: boolean) => void;
   pledgeId?: number;
   pledgeAmount?: number;
-  pledgeCurrency?: typeof supportedCurrencies[number];
+  pledgeCurrency?: string;
   pledgeDescription?: string;
   onPaymentCreated?: () => void;
 }
@@ -194,11 +181,6 @@ export default function PaymentDialog({
   pledgeDescription = "",
   onPaymentCreated,
 }: PaymentDialogProps) {
-  const {
-    data: exchangeRatesData,
-    isLoading: isLoadingRates,
-    error: ratesError,
-  } = useExchangeRates();
   const createPaymentMutation = useCreatePaymentMutation();
 
   const [showSolicitorSection, setShowSolicitorSection] = useState(false);
@@ -208,8 +190,8 @@ export default function PaymentDialog({
     defaultValues: {
       pledgeId: pledgeId ?? null,
       amount: pledgeAmount,
-      currency: pledgeCurrency,
-      amountUsd: 0,
+      currency: "USD",
+      amountUsd: pledgeAmount, // Since it's USD, amount = amountUsd
       exchangeRate: 1,
       paymentDate: new Date().toISOString().split("T")[0],
       receivedDate: null,
@@ -228,7 +210,7 @@ export default function PaymentDialog({
       allocations: [
         {
           pledgeId: pledgeId ?? 0,
-          amount: pledgeAmount, // Changed from allocatedAmount to amount
+          amount: pledgeAmount,
           installmentScheduleId: null,
           notes: null,
           receiptNumber: null,
@@ -245,32 +227,20 @@ export default function PaymentDialog({
   });
 
   // Watches
-  const watchedCurrency = form.watch("currency");
   const watchedAmount = form.watch("amount");
-  const watchedExchangeRate = form.watch("exchangeRate");
   const watchedIsSplitPayment = form.watch("isSplitPayment");
   const watchedAllocations = form.watch("allocations");
 
-  // Update exchange rate when currency changes
+  // Update amountUsd when amount changes (since currency is always USD, they're the same)
   useEffect(() => {
-    if (watchedCurrency && exchangeRatesData?.data?.rates) {
-      const rate = parseFloat(exchangeRatesData.data.rates[watchedCurrency]) || 1;
-      form.setValue("exchangeRate", rate);
+    if (watchedAmount) {
+      form.setValue("amountUsd", watchedAmount);
     }
-  }, [watchedCurrency, exchangeRatesData, form]);
-
-  // Update amountUsd when amount or exchange rate changes
-  useEffect(() => {
-    const rate = form.getValues("exchangeRate") || 1;
-    if (watchedAmount && rate) {
-      const usdAmount = watchedAmount / rate;
-      form.setValue("amountUsd", Math.round(usdAmount * 100) / 100);
-    }
-  }, [watchedAmount, watchedExchangeRate, form]);
+  }, [watchedAmount, form]);
 
   // Validate allocations sum equals amount
   const totalAllocated = (watchedAllocations || []).reduce(
-    (sum, alloc) => sum + (alloc.amount || 0), // Changed from allocatedAmount to amount
+    (sum, alloc) => sum + (alloc.amount || 0),
     0,
   );
   const allocationsValid =
@@ -343,7 +313,7 @@ export default function PaymentDialog({
   const addAllocation = () => {
     append({
       pledgeId: 0,
-      amount: 0, // Changed from allocatedAmount to amount
+      amount: 0,
       installmentScheduleId: null,
       notes: null,
       receiptNumber: null,
@@ -366,7 +336,30 @@ export default function PaymentDialog({
         </DialogHeader>
         <Form {...form}>
           <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6" noValidate>
-            {/* Payment Details */}
+            {/* Hidden currency and exchange rate fields */}
+            <FormField
+              control={form.control}
+              name="currency"
+              render={({ field }) => (
+                <input type="hidden" {...field} value="USD" />
+              )}
+            />
+            <FormField
+              control={form.control}
+              name="exchangeRate"
+              render={({ field }) => (
+                <input type="hidden" {...field} value={1} />
+              )}
+            />
+            <FormField
+              control={form.control}
+              name="amountUsd"
+              render={({ field }) => (
+                <input type="hidden" {...field} />
+              )}
+            />
+
+            {/* Payment Details - Simplified for USD only */}
             <Card>
               <CardHeader>
                 <CardTitle>Payment Details</CardTitle>
@@ -377,74 +370,20 @@ export default function PaymentDialog({
                   name="amount"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Payment Amount</FormLabel>
+                      <FormLabel>Payment Amount (USD)</FormLabel>
                       <FormControl>
                         <Input
                           {...field}
                           type="number"
                           step="0.01"
                           min={0}
+                          placeholder="0.00"
                           value={field.value ?? ""}
                           onChange={(e) => {
                             const val = e.target.value;
                             field.onChange(val ? parseFloat(val) : 0);
                           }}
                         />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-                <FormField
-                  control={form.control}
-                  name="currency"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Currency</FormLabel>
-                      <Select value={field.value} onValueChange={field.onChange}>
-                        <FormControl>
-                          <SelectTrigger>
-                            <SelectValue placeholder="Select currency" />
-                          </SelectTrigger>
-                        </FormControl>
-                        <SelectContent>
-                          {supportedCurrencies.map((curr) => (
-                            <SelectItem key={curr} value={curr}>
-                              {curr}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      {ratesError && (
-                        <p className="text-sm text-red-600">Error fetching rates.</p>
-                      )}
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-                <FormField
-                  control={form.control}
-                  name="exchangeRate"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>
-                        Exchange Rate (1 {watchedCurrency} = {field.value} USD)
-                      </FormLabel>
-                      <FormControl>
-                        <Input type="number" step="0.0001" min={0} readOnly value={field.value ?? ""} />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-                <FormField
-                  control={form.control}
-                  name="amountUsd"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Amount (USD)</FormLabel>
-                      <FormControl>
-                        <Input type="number" step="0.01" min={0} readOnly value={field.value ?? ""} />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -726,7 +665,7 @@ export default function PaymentDialog({
                     </span>
                   </CardTitle>
                   <DialogDescription>
-                    Add allocation amounts for this split payment. All allocations must use the same currency as the payment.
+                    Add allocation amounts for this split payment. All amounts are in USD.
                   </DialogDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
@@ -775,14 +714,15 @@ export default function PaymentDialog({
                           />
                           <FormField
                             control={form.control}
-                            name={`allocations.${index}.amount`} // Changed from allocatedAmount to amount
+                            name={`allocations.${index}.amount`}
                             render={({ field }) => (
                               <FormItem>
-                                <FormLabel>Allocated Amount *</FormLabel>
+                                <FormLabel>Allocated Amount (USD) *</FormLabel>
                                 <FormControl>
                                   <Input
                                     type="number"
                                     step="0.01"
+                                    placeholder="0.00"
                                     value={field.value ?? ""}
                                     onChange={(e) =>
                                       field.onChange(
@@ -887,7 +827,7 @@ export default function PaymentDialog({
                     <div className="flex justify-between font-semibold text-lg">
                       <span>Total Allocated:</span>
                       <span>
-                        {watchedCurrency}{" "}
+                        USD{" "}
                         {totalAllocated.toLocaleString(undefined, {
                           minimumFractionDigits: 2,
                           maximumFractionDigits: 2,
@@ -897,7 +837,7 @@ export default function PaymentDialog({
                     <div className="flex justify-between text-sm text-muted-foreground mt-1">
                       <span>Payment Amount:</span>
                       <span>
-                        {watchedCurrency}{" "}
+                        USD{" "}
                         {(watchedAmount ?? 0).toLocaleString(undefined, {
                           minimumFractionDigits: 2,
                           maximumFractionDigits: 2,
@@ -948,7 +888,6 @@ export default function PaymentDialog({
                 type="submit"
                 disabled={
                   createPaymentMutation.isPending ||
-                  isLoadingRates ||
                   (watchedIsSplitPayment && !allocationsValid)
                 }
                 className="bg-green-600 hover:bg-green-700"

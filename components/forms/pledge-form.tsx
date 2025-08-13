@@ -27,15 +27,7 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { useExchangeRates } from "@/lib/query/useExchangeRates";
 
 import {
   Command,
@@ -65,17 +57,6 @@ import {
   CardFooter,
 } from "@/components/ui/card";
 
-const supportedCurrencies = [
-  "USD",
-  "ILS",
-  "EUR",
-  "JPY",
-  "GBP",
-  "AUD",
-  "CAD",
-  "ZAR",
-] as const;
-
 // Helper function to round amounts to 2 decimal places
 const roundToTwoDecimals = (value: number): number => {
   return Math.round((value + Number.EPSILON) * 100) / 100;
@@ -86,9 +67,7 @@ const pledgeSchema = z.object({
   categoryId: z.number().positive("Please select a category").optional(),
   description: z.string().min(1, "Description is required"),
   pledgeDate: z.string().min(1, "Pledge date is required"),
-  currency: z.enum(supportedCurrencies, {
-    errorMap: () => ({ message: "Please select a valid currency" }),
-  }),
+  currency: z.literal("USD"),
   originalAmount: z
     .number()
     .positive("Pledge amount must be greater than 0")
@@ -97,10 +76,7 @@ const pledgeSchema = z.object({
     .number()
     .positive("USD amount must be greater than 0")
     .min(0.01, "USD amount must be at least 0.01"),
-  exchangeRate: z
-    .number()
-    .positive("Exchange rate must be greater than 0")
-    .min(0.0001, "Exchange rate must be at least 0.0001"),
+  exchangeRate: z.literal(1),
   exchangeRateDate: z.string().optional(),
   campaignCode: z.string().optional(),
   notes: z.string().optional(),
@@ -173,8 +149,8 @@ export default function PledgeDialog({
       return {
         contactId: pledgeData.contactId || contactId,
         categoryId: pledgeData.categoryId,
-        currency: pledgeData.currency as (typeof supportedCurrencies)[number],
-        exchangeRate: roundToTwoDecimals(Math.max(pledgeData.exchangeRate || 1, 0.0001)),
+        currency: "USD" as const,
+        exchangeRate: 1,
         originalAmount: roundToTwoDecimals(Math.max(pledgeData.originalAmount || 1, 0.01)),
         originalAmountUsd: roundToTwoDecimals(Math.max(pledgeData.originalAmountUsd || 1, 0.01)),
         description: pledgeData.description || "",
@@ -205,12 +181,7 @@ export default function PledgeDialog({
     mode: "onChange",
   });
 
-  const watchedCurrency = form.watch("currency");
   const watchedOriginalAmount = form.watch("originalAmount");
-  const watchedExchangeRateDate = form.watch("exchangeRateDate");
-
-  const { data: exchangeRatesData, isLoading: isLoadingRates, error: ratesError } =
-    useExchangeRates(watchedExchangeRateDate);
 
   const createPledgeMutation = useCreatePledgeMutation();
   const createPledgeAndPayMutation = useCreatePledgeAndPayMutation();
@@ -242,25 +213,10 @@ export default function PledgeDialog({
     }
   }, [isEditMode, pledgeData, open, contactId]);
 
+  // Update USD amount when original amount changes (since it's always USD now, they're the same)
   useEffect(() => {
-    if (
-      watchedCurrency &&
-      watchedExchangeRateDate &&
-      exchangeRatesData?.data?.rates &&
-      (!isEditMode || form.formState.isDirty)
-    ) {
-      const rate = parseFloat(exchangeRatesData.data.rates[watchedCurrency]) || 1;
-      form.setValue("exchangeRate", rate, { shouldValidate: true });
-    }
-  }, [watchedCurrency, watchedExchangeRateDate, exchangeRatesData, form, isEditMode]);
-
-  useEffect(() => {
-    const exchangeRate = form.getValues("exchangeRate");
-    if (watchedOriginalAmount && exchangeRate) {
-      const usdAmount = watchedOriginalAmount * exchangeRate;
-      // Round to 2 decimal places before setting
-      const roundedUsdAmount = roundToTwoDecimals(usdAmount);
-      // Only update if the value actually changed to avoid unnecessary re-renders
+    if (watchedOriginalAmount) {
+      const roundedUsdAmount = roundToTwoDecimals(watchedOriginalAmount);
       const currentUsdAmount = form.getValues("originalAmountUsd");
       if (Math.abs(currentUsdAmount - roundedUsdAmount) > 0.001) {
         form.setValue("originalAmountUsd", roundedUsdAmount, {
@@ -268,7 +224,7 @@ export default function PledgeDialog({
         });
       }
     }
-  }, [watchedOriginalAmount, form.watch("exchangeRate"), form]);
+  }, [watchedOriginalAmount, form]);
 
   const handleCategoryChange = (categoryId: string) => {
     const id = parseInt(categoryId);
@@ -305,7 +261,6 @@ export default function PledgeDialog({
       // Round all amounts before submission
       const roundedOriginalAmount = roundToTwoDecimals(data.originalAmount);
       const roundedOriginalAmountUsd = roundToTwoDecimals(data.originalAmountUsd);
-      const roundedExchangeRate = roundToTwoDecimals(data.exchangeRate);
 
       const submissionData = {
         contactId: data.contactId,
@@ -315,7 +270,7 @@ export default function PledgeDialog({
         originalAmount: roundedOriginalAmount,
         currency: data.currency,
         originalAmountUsd: roundedOriginalAmountUsd,
-        exchangeRate: roundedExchangeRate,
+        exchangeRate: 1,
         campaignCode: data.campaignCode || undefined,
         notes: data.notes,
       };
@@ -619,93 +574,30 @@ export default function PledgeDialog({
                 </CardContent>
               </Card>
 
-              {/* Amount & Currency Card */}
+              {/* Amount Card - Simplified for USD only */}
               <Card>
                 <CardHeader>
-                  <CardTitle>Amount & Currency</CardTitle>
+                  <CardTitle>Pledge Amount</CardTitle>
                   <CardDescription>
-                    Enter the pledge amount and currency details
+                    Enter the pledge amount in USD
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
-                  {/* Currency */}
+                  {/* Hidden Currency Field - Always USD */}
                   <FormField
                     control={form.control}
                     name="currency"
                     render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Currency *</FormLabel>
-                        <Select
-                          onValueChange={(value) => {
-                            field.onChange(value);
-                            form.trigger("currency");
-                          }}
-                          value={field.value}
-                          disabled={isLoadingRates}
-                        >
-                          <FormControl>
-                            <SelectTrigger
-                              className={cn(
-                                form.formState.errors.currency && "border-red-500"
-                              )}
-                            >
-                              <SelectValue
-                                placeholder={
-                                  isLoadingRates ? "Loading currencies..." : "Select currency"
-                                }
-                              />
-                            </SelectTrigger>
-                          </FormControl>
-                          <SelectContent>
-                            {supportedCurrencies.map((curr) => (
-                              <SelectItem key={curr} value={curr}>
-                                {curr}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                        {ratesError && (
-                          <FormMessage>Error loading exchange rates</FormMessage>
-                        )}
-                        <FormMessage />
-                      </FormItem>
+                      <input type="hidden" {...field} value="USD" />
                     )}
                   />
 
-                  {/* Exchange Rate */}
+                  {/* Hidden Exchange Rate Field - Always 1 */}
                   <FormField
                     control={form.control}
                     name="exchangeRate"
                     render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Exchange Rate (to USD)</FormLabel>
-                        <FormControl>
-                          <Input
-                            type="number"
-                            step="0.01"
-                            {...field}
-                            onChange={(e) => {
-                              handleAmountChange(field, e.target.value);
-                            }}
-                            onBlur={(e) => {
-                              handleAmountBlur(field, parseFloat(e.target.value) || 0);
-                            }}
-                            readOnly={isEditMode}
-                            className={cn(
-                              isEditMode ? "bg-gray-50" : "bg-gray-50",
-                              form.formState.errors.exchangeRate && "border-red-500"
-                            )}
-                          />
-                        </FormControl>
-                        <FormDescription>
-                          {isEditMode
-                            ? "Exchange rate from original pledge"
-                            : isLoadingRates
-                            ? "Loading exchange rate..."
-                            : `Rate for ${watchedExchangeRateDate || "today"}`}
-                        </FormDescription>
-                        <FormMessage />
-                      </FormItem>
+                      <input type="hidden" {...field} value={1} />
                     )}
                   />
 
@@ -715,11 +607,12 @@ export default function PledgeDialog({
                     name="originalAmount"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel>Pledge Amount ({watchedCurrency}) *</FormLabel>
+                        <FormLabel>Pledge Amount (USD) *</FormLabel>
                         <FormControl>
                           <Input
                             type="number"
                             step="0.01"
+                            placeholder="0.00"
                             {...field}
                             onChange={(e) => {
                               handleAmountChange(field, e.target.value);
@@ -732,32 +625,20 @@ export default function PledgeDialog({
                             )}
                           />
                         </FormControl>
+                        <FormDescription>
+                          Enter the pledge amount in US Dollars
+                        </FormDescription>
                         <FormMessage />
                       </FormItem>
                     )}
                   />
 
-                  {/* Original Amount USD */}
+                  {/* Hidden Original Amount USD Field */}
                   <FormField
                     control={form.control}
                     name="originalAmountUsd"
                     render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Pledge Amount (USD)</FormLabel>
-                        <FormControl>
-                          <Input
-                            type="text"
-                            {...field}
-                            value={`${(field.value || 0).toFixed(2)}`}
-                            readOnly
-                            className={cn(
-                              "bg-gray-50",
-                              form.formState.errors.originalAmountUsd && "border-red-500"
-                            )}
-                          />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
+                      <input type="hidden" {...field} />
                     )}
                   />
                 </CardContent>
@@ -804,18 +685,18 @@ export default function PledgeDialog({
                   Cancel
                 </Button>
                 {isEditMode ? (
-                  <Button type="submit" disabled={isSubmitting || isLoadingRates}>
+                  <Button type="submit" disabled={isSubmitting}>
                     {isSubmitting ? "Updating..." : "Update Pledge"}
                   </Button>
                 ) : (
                   <>
-                    <Button type="submit" disabled={isSubmitting || isLoadingRates}>
+                    <Button type="submit" disabled={isSubmitting}>
                       {isSubmitting ? "Creating..." : "Create Pledge"}
                     </Button>
                     <Button
                       type="button"
                       onClick={form.handleSubmit((data) => onSubmit(data, true))}
-                      disabled={isSubmitting || isLoadingRates}
+                      disabled={isSubmitting}
                       className="bg-green-600 hover:bg-green-700"
                     >
                       {isSubmitting ? "Creating..." : "Create Pledge + Pay"}

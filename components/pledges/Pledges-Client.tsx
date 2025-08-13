@@ -434,19 +434,10 @@ export default function PledgesTable() {
                     Pledge Amount
                   </TableHead>
                   <TableHead className="font-semibold text-gray-900 text-center">
-                    Plg Amount (USD)
-                  </TableHead>
-                  <TableHead className="font-semibold text-gray-900 text-center">
                     Paid
                   </TableHead>
                   <TableHead className="font-semibold text-gray-900 text-center">
-                    Paid (USD)
-                  </TableHead>
-                  <TableHead className="font-semibold text-gray-900 text-center">
                     Balance
-                  </TableHead>
-                  <TableHead className="font-semibold text-gray-900 text-center">
-                    Balance (USD)
                   </TableHead>
                   <TableHead className="font-semibold text-gray-900 text-center">
                     Scheduled
@@ -472,9 +463,6 @@ export default function PledgesTable() {
                       <TableCell className="text-center"><Skeleton className="h-4 w-20 ml-auto" /></TableCell>
                       <TableCell className="text-center"><Skeleton className="h-4 w-20 ml-auto" /></TableCell>
                       <TableCell className="text-center"><Skeleton className="h-4 w-20 ml-auto" /></TableCell>
-                      <TableCell className="text-center"><Skeleton className="h-4 w-20 ml-auto" /></TableCell>
-                      <TableCell className="text-center"><Skeleton className="h-4 w-20 ml-auto" /></TableCell>
-                      <TableCell className="text-center"><Skeleton className="h-4 w-20 ml-auto" /></TableCell>
                       <TableCell><Skeleton className="h-4 w-16" /></TableCell>
                       <TableCell><Skeleton className="h-4 w-4" /></TableCell>
                     </TableRow>
@@ -482,7 +470,7 @@ export default function PledgesTable() {
                 ) : data?.pledges.length === 0 ? (
                   <TableRow>
                     <TableCell
-                      colSpan={13}
+                      colSpan={10}
                       className="text-center py-8 text-gray-500"
                     >
                       No pledges found
@@ -529,9 +517,6 @@ export default function PledgesTable() {
                             </div>
                           </TableCell>
                           <TableCell className="text-center">
-                            {formatUSDAmount(pledge.originalAmountUsd)}
-                          </TableCell>
-                          <TableCell className="text-center">
                             <div className="flex justify-end items-center gap-1">
                               <span>
                                 {formatCurrency(pledge.totalPaid, pledge.currency).symbol}
@@ -542,9 +527,6 @@ export default function PledgesTable() {
                             </div>
                           </TableCell>
                           <TableCell className="text-center">
-                            {formatUSDAmount(pledge.totalPaidUsd)}
-                          </TableCell>
-                          <TableCell className="text-center">
                             <div className="flex justify-end items-center gap-1">
                               <span>
                                 {formatCurrency(pledge.balance, pledge.currency).symbol}
@@ -553,9 +535,6 @@ export default function PledgesTable() {
                                 {formatCurrency(pledge.balance, pledge.currency).amount}
                               </span>
                             </div>
-                          </TableCell>
-                          <TableCell className="text-center">
-                            {formatUSDAmount(pledge.balanceUsd)}
                           </TableCell>
                           <TableCell className="text-center">
                             <div className="flex justify-end items-center gap-1">
@@ -617,7 +596,7 @@ export default function PledgesTable() {
                         {/* Simplified Expanded Row Content - Works Without API Payment Plan Data */}
                         {expandedRows.has(pledge.id) && (
                           <TableRow>
-                            <TableCell colSpan={13} className="bg-gray-50 p-6">
+                            <TableCell colSpan={10} className="bg-gray-50 p-6">
                               <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                                 {/* Column 1: Pledge Details (all in pledge currency) */}
                                 <div className="space-y-3">

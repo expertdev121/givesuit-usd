@@ -154,12 +154,6 @@ export default function PaymentsTable({ contactId }: PaymentsTableProps) {
     }
   };
 
-  const formatUSDAmount = (amount: string | null | undefined) => {
-    if (!amount) return "$0";
-    const rounded = Math.round(Number.parseFloat(amount));
-    return `${rounded.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",")}`;
-  };
-
   // Split Payment Badge Component
   const SplitPaymentBadge = ({ payment }: { payment: ApiPayment }) => {
     if (!payment.isSplitPayment) return null;
@@ -374,19 +368,6 @@ export default function PaymentsTable({ contactId }: PaymentsTableProps) {
     }
   };
 
-  // Helper function to get applied amount in USD for this payment
-  const getAppliedAmountUSD = (payment: ApiPayment) => {
-    if (payment.isSplitPayment && payment.allocations) {
-      // For split payments, sum all allocated amounts in USD
-      const totalUSD = payment.allocations.reduce((sum, allocation) => {
-        return sum + parseFloat(allocation.allocatedAmountUsd || "0");
-      }, 0);
-      return totalUSD.toString();
-    }
-    // For non-split payments, use the payment's USD amount
-    return payment.amountUsd || "0";
-  };
-
   // Helper function to get applied amount in pledge currency
   const getAppliedAmountPledgeCurrency = (payment: ApiPayment) => {
     if (payment.isSplitPayment && payment.allocations) {
@@ -520,10 +501,7 @@ export default function PaymentsTable({ contactId }: PaymentsTableProps) {
                     Effective
                   </TableHead>
                   <TableHead className="font-semibold text-gray-900">
-                    Applied: USD Currency
-                  </TableHead>
-                  <TableHead className="font-semibold text-gray-900">
-                    Applied: Plg Currency
+                    Applied Amount
                   </TableHead>
                   <TableHead className="font-semibold text-gray-900">
                     Payment Method
@@ -545,7 +523,7 @@ export default function PaymentsTable({ contactId }: PaymentsTableProps) {
                   // Loading skeleton
                   Array.from({ length: currentLimit }).map((_, index) => (
                     <TableRow key={index}>
-                      {Array.from({ length: 11 }).map((_, cellIndex) => (
+                      {Array.from({ length: 10 }).map((_, cellIndex) => (
                         <TableCell key={cellIndex}>
                           <Skeleton className="h-4 w-20" />
                         </TableCell>
@@ -555,7 +533,7 @@ export default function PaymentsTable({ contactId }: PaymentsTableProps) {
                 ) : data?.payments.length === 0 ? (
                   <TableRow>
                     <TableCell
-                      colSpan={11}
+                      colSpan={10}
                       className="text-center py-8 text-gray-500"
                     >
                       No payments found
@@ -582,11 +560,6 @@ export default function PaymentsTable({ contactId }: PaymentsTableProps) {
                             payment.receivedDate,
                             "Not Received"
                           )}
-                        </TableCell>
-                        <TableCell>
-                          <span className="font-medium">
-                            ${formatUSDAmount(getAppliedAmountUSD(payment))}
-                          </span>
                         </TableCell>
                         <TableCell>
                           {(() => {
@@ -651,7 +624,7 @@ export default function PaymentsTable({ contactId }: PaymentsTableProps) {
                       {/* Expanded Row Content */}
                       {expandedRows.has(payment.id) && (
                         <TableRow>
-                          <TableCell colSpan={11} className="bg-gray-50 p-6">
+                          <TableCell colSpan={10} className="bg-gray-50 p-6">
                             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                               {/* Column 1: Payment Details */}
                               <div className="space-y-3">
@@ -701,14 +674,6 @@ export default function PaymentsTable({ contactId }: PaymentsTableProps) {
                                           payment.currency
                                         ).amount
                                       }
-                                    </span>
-                                  </div>
-                                  <div className="flex justify-between">
-                                    <span className="text-gray-600">
-                                      Amount (USD):
-                                    </span>
-                                    <span className="font-medium">
-                                      ${formatUSDAmount(payment.amountUsd)}
                                     </span>
                                   </div>
                                 </div>
@@ -801,7 +766,7 @@ export default function PaymentsTable({ contactId }: PaymentsTableProps) {
                                 </div>
                               </div>
                             </div>
-                            {/* Split Payment Allocations - FIXED SECTION */}
+                            {/* Split Payment Allocations - UPDATED SECTION */}
                             {payment.isSplitPayment && payment.allocations && payment.allocations.length > 0 && (
                               <div className="mt-6 pt-4 border-t">
                                 <h4 className="font-semibold text-gray-900 mb-4 flex items-center gap-2">
@@ -835,12 +800,6 @@ export default function PaymentsTable({ contactId }: PaymentsTableProps) {
                                               <span className="text-sm font-medium">
                                                 {formatCurrency(allocation.allocatedAmount.toString(), allocation.currency).symbol}
                                                 {formatCurrency(allocation.allocatedAmount.toString(), allocation.currency).amount}
-                                              </span>
-                                            </div>
-                                            <div className="flex justify-between">
-                                              <span className="text-sm text-gray-600">USD:</span>
-                                              <span className="text-sm font-medium">
-                                                {formatUSDAmount(allocation.allocatedAmountUsd)}
                                               </span>
                                             </div>
                                           </div>
